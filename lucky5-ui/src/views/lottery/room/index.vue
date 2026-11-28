@@ -187,7 +187,9 @@ const {
   viewportHeight,
   viewportStyle,
   scrollToBottom,
-  handleScroll: updateChatScroll
+  handleScroll: updateChatScroll,
+  captureScrollAnchor: captureChatScrollAnchor,
+  restoreScrollAnchor: restoreChatScrollAnchor
 } = useRoomChatViewport(
   chatRef,
   chatContentRef,
@@ -879,20 +881,28 @@ const loadOlderRoomMessages = async () => {
       [...historicalMessages.value, ...(session.value?.messages || [])].map((message) => message.id)
     )
     const olderMessages = result.messages.filter((message) => !existingIds.has(message.id))
-    const stream = chatRef.value
-    const previousHeight = stream?.scrollHeight || 0
-    const previousTop = stream?.scrollTop || 0
+    const scrollAnchor = captureChatScrollAnchor()
     historicalMessages.value = [...olderMessages, ...historicalMessages.value]
     hasOlderMessages.value = Boolean(result.hasMore) && olderMessages.length > 0
     await nextTick()
-    if (stream && !autoFollowMessages.value) {
-      stream.scrollTop = previousTop + stream.scrollHeight - previousHeight
-    }
+    restoreChatScrollAnchor(scrollAnchor)
   } catch (reason: any) {
     ElMessage.error(reason?.message || '历史消息加载失败')
   } finally {
     loadingOlderMessages.value = false
   }
+}
+
+const retainMessagesDisplacedByRefresh = (nextMessages: RoomSession['messages']) => {
+  if (autoFollowMessages.value || !session.value) return
+  // The session endpoint is a bounded recent window. While the player reads history, retain rows
+  // that the next window evicts so the anchored message cannot disappear underneath the viewport.
+  const nextIds = new Set(nextMessages.map((message) => message.id))
+  const displacedMessages = session.value.messages.filter((message) => !nextIds.has(message.id))
+  if (!displacedMessages.length) return
+  const byId = new Map(historicalMessages.value.map((message) => [message.id, message]))
+  displacedMessages.forEach((message) => byId.set(message.id, message))
+  historicalMessages.value = [...byId.values()].sort((left, right) => left.id - right.id)
 }
 
 const loadSession = async (quiet = false) => {
@@ -926,8 +936,11 @@ const loadSession = async (quiet = false) => {
           }
         : nextSession
     const nextDrawPeriod = appliedSession.draws[0]?.period || ''
+    const scrollAnchor = captureChatScrollAnchor()
+    retainMessagesDisplacedByRefresh(appliedSession.messages)
     session.value = appliedSession
     await nextTick()
+    restoreChatScrollAnchor(scrollAnchor)
     collectUnreadMessages(wasFollowing)
     if (trackedBetMessageIds.value.length) {
       trackedBetMessageIds.value = trackedBetMessageIds.value.filter((messageId) => {
@@ -980,8 +993,10 @@ const loadDrawState = async () => {
     const responseReceivedAt = Date.now()
     if (requestSequence !== drawStateRequestSequence || !session.value) return
     const nextDrawPeriod = nextState.draws[0]?.period || ''
+    const scrollAnchor = captureChatScrollAnchor()
     session.value = { ...session.value, ...nextState }
     await nextTick()
+    restoreChatScrollAnchor(scrollAnchor)
     collectUnreadMessages(wasFollowing)
     lastDrawStateAppliedAt = responseReceivedAt
     applyAuthoritativeIssueClock(nextState.issue, responseReceivedAt)
@@ -1044,6 +1059,7 @@ const scheduleBetReplyRefresh = () => {
         )
       )
         sessionRequestSequence++
+      const scrollAnchor = captureChatScrollAnchor()
       for (const reply of replies) {
         const message = session.value.messages.find((item) => item.id === reply.id)
         if (message)
@@ -1059,6 +1075,7 @@ const scheduleBetReplyRefresh = () => {
         }
       }
       await nextTick()
+      restoreChatScrollAnchor(scrollAnchor)
       collectUnreadMessages(wasFollowing)
     } catch {
       // Normal five-second session refresh remains the fallback. Never turn an accepted bet into a UI failure.
@@ -1538,6 +1555,7 @@ onBeforeUnmount(() => {
         <article
           v-for="message in chatMessages"
           :key="message.id"
+          :data-chat-message-id="message.id"
           :class="['chat-message', `chat-message-${message.kind}`]"
         >
           <div v-if="message.showTime" class="chat-time"
@@ -1567,6 +1585,7 @@ onBeforeUnmount(() => {
                     class="draw-history-image"
                     :src="message.drawImage"
                     :alt="`第 ${message.draw.period} 期开奖图`"
+                    @load="restoreChatScrollAnchor()"
                   />
                 </template>
 
