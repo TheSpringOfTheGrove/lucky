@@ -429,7 +429,7 @@ class LotteryBettingServiceTest {
                 .contains("95X0", "X874")
                 .doesNotContain("99X0", "11X0");
         assertThat(service.parse("0413尾取9587三定各1", odds))
-                .containsExactlyElementsOf(tail);
+                .containsExactlyInAnyOrderElementsOf(tail);
 
         List<LotteryBettingService.ParsedBet> tens = service.parse("01234十走5678三定各1", odds);
         assertThat(tens).hasSize(180)
@@ -477,7 +477,7 @@ class LotteryBettingServiceTest {
                 service.parse("配01234配56789四定除千百十个合4三数合54321除单双双双取两兄弟各1.6", odds).size(),
                 service.parse("四定千123457906百123567890十123457890取千百十个合123456789取千百个合012345689除三重除四重除四兄弟除对数371各0.8", odds).size(),
                 service.parse("千百十尾23457890除大大大大除小小小小除单单单单除双双双双除千百十个合16各0.1", odds).size()))
-                .containsExactly(6_146, 6_612, 4_876, 5_550, 2_590);
+                .containsExactly(5_823, 6_105, 4_876, 5_409, 2_590);
     }
 
     @Test
@@ -486,7 +486,7 @@ class LotteryBettingServiceTest {
                 + "千十个合078965421个合079654123两数合246含0378取对数各0.1";
         List<LotteryBettingService.ParsedBet> bets = service.parse(command, odds);
 
-        assertThat(bets).hasSize(1_446)
+        assertThat(bets).hasSize(2_465)
                 .allSatisfy(bet -> {
                     assertThat(bet.play()).isEqualTo("四定位");
                     assertThat(bet.amount()).isEqualByComparingTo("0.1");
@@ -504,8 +504,11 @@ class LotteryBettingServiceTest {
     }
 
     private boolean hasOppositePair(String value) {
-        for (int first = 0; first + 1 < value.length(); first++) {
-            if (Math.abs(value.charAt(first) - value.charAt(first + 1)) == 5) return true;
+        for (int first = 0; first < value.length(); first++) {
+            for (int second = first + 1; second < value.length(); second++) {
+                if (value.charAt(first) != 'X' && value.charAt(second) != 'X'
+                        && Math.abs(value.charAt(first) - value.charAt(second)) == 5) return true;
+            }
         }
         return false;
     }
@@ -517,7 +520,7 @@ class LotteryBettingServiceTest {
                 + "含234789除四小除对数18除值21值21除单单单双除大大小单除三兄弟各1.1";
         List<LotteryBettingService.ParsedBet> bets = service.parse(command, odds);
 
-        assertThat(bets).hasSize(3_088);
+        assertThat(bets).hasSize(2_856);
         assertThat(service.parse("四定取四小各1", odds)).hasSize(625);
         assertThat(service.parse("四定除四小各1", odds)).hasSize(9_375);
         assertThat(service.parse("四定取四大各1", odds)).hasSize(625);
@@ -574,12 +577,12 @@ class LotteryBettingServiceTest {
                 .collect(java.util.stream.Collectors.joining("\n"));
 
         assertThat(service.splitCommandsForDisplay(content)).hasSize(14);
-        assertThat(service.parse(content, odds)).hasSize(74_871);
+        assertThat(service.parse(content, odds)).hasSize(69_141);
         assertThat(service.parseCommands(content, odds))
                 .hasSize(14)
                 .allSatisfy(command -> assertThat(command.content()).startsWith("13680配"));
         assertThat(service.parseCommands(content, odds).stream().mapToInt(command -> command.items().size()).sum())
-                .isEqualTo(74_871);
+                .isEqualTo(69_141);
     }
 
     @Test
@@ -606,7 +609,7 @@ class LotteryBettingServiceTest {
         assertThat(service.parse("四现取双双重各2", odds)).hasSize(55);
         assertThat(service.parse("四定取千百合5十个合6各1", odds)).hasSize(100);
         assertThat(service.parse("千1二定上奖12各1", odds)).extracting(LotteryBettingService.ParsedBet::selection)
-                .containsExactly("11XX", "12XX");
+                .containsExactly("11XX", "12XX", "1X1X", "1X2X", "1XX1", "1XX2");
         assertThat(service.parse("三现全倒112各1", odds)).hasSize(1);
         assertThat(service.parse("五位二定千12五34各1", odds)).hasSize(4);
         assertThat(service.parse("千12五34五位二定各1", odds)).hasSize(4);
@@ -625,6 +628,60 @@ class LotteryBettingServiceTest {
                 .contains("1111", "7419").doesNotContain("0000", "9876");
         assertThat(prefixed).extracting(LotteryBettingService.ParsedBet::selection)
                 .containsExactlyElementsOf(suffixed.stream().map(LotteryBettingService.ParsedBet::selection).toList());
+    }
+
+    @Test
+    void upperPrizeUsesReferenceRoomMultisetInventory() {
+        assertThat(service.parse("四定上奖789各1", odds)).hasSize(204);
+        assertThat(service.parse("四定上奖2579各1", odds)).hasSize(24);
+        assertThat(service.parse("四定上奖02468各1", odds)).hasSize(120);
+        assertThat(service.parse("四定上奖8888各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("8888");
+        assertThat(service.parse("千7四定上奖13579各1", odds)).hasSize(60);
+        assertThat(service.parse("个0468三定上奖13579各1", odds)).hasSize(240);
+        assertThat(service.parse("千0三定上奖55各1", odds)).hasSize(3);
+    }
+
+    @Test
+    void supportsReferenceRoomUpperPrizeAliasesAndRequestedGroups() {
+        assertThat(service.parse("000上奖四字定除两兄弟各1", odds)).hasSize(29);
+        assertThat(service.parse("四定01上奖各1", odds)).hasSize(974);
+        assertThat(service.parse("6上奖各1", odds)).hasSize(40);
+        assertThat(service.parse("8上奖114组各1", odds)).hasSize(114);
+        assertThat(service.parse("两定上奖7全倒1579各1", odds)).hasSize(36);
+        assertThat(service.parse("两定上奖5全倒35179各1", odds)).hasSize(48);
+    }
+
+    @Test
+    void supportsReferenceRoomInheritedFiltersAndInventoryPairing() {
+        assertThat(service.parse("千01245679百01245679除对数除两数合1各1", odds)).hasSize(48);
+        assertThat(service.parse("千13456789十03456789除两数合12除两兄弟各1", odds)).hasSize(39);
+        assertThat(service.parse("千12456789百23456789除两兄弟除两数合01各1", odds)).hasSize(39);
+        assertThat(service.parse("123467890千123567890百四定取两兄弟两数合4860三数合123478"
+                + "含234678除三重除两双重除对数38取值8值27除全大除大大单大各1", odds))
+                .hasSize(4103);
+        assertThat(service.parse("00112233445566778899倒配2345678配2345678四定两数合0468"
+                + "三数合23456含56789各1", odds)).hasSize(8010);
+    }
+
+    @Test
+    void supportsReferenceRoomModeFirstPairingWalkAliasesAndMixedBatches() {
+        assertThat(service.parse("四定取配1配2各1", odds))
+                .containsExactlyElementsOf(service.parse("取配1配2四定各1", odds));
+        assertThat(service.parse("23456789头23456701尾除双各1", odds)).hasSize(58);
+        assertThat(service.parse("23456789头23456701五除双各1", odds)).hasSize(58);
+        assertThat(service.parse("2580个走912各1", odds)).hasSize(36);
+        assertThat(service.parse("0124579千走01279各1", odds)).hasSize(105);
+        assertThat(service.parse("23678头跑14738269三定各1", odds)).hasSize(840);
+        assertThat(service.parse("56789头跑6798/1", odds)).hasSize(60);
+        assertThat(service.parse("52++/1", odds)).hasSize(1);
+
+        assertThat(service.splitCommandsForDisplay("358倒两定各20,348倒两定各20"))
+                .containsExactly("358倒两定各20", "348倒两定各20");
+        assertThat(service.parseCommands("358倒两定各20,348倒两定各20", odds))
+                .extracting(item -> item.items().size()).containsExactly(36, 36);
+        assertThat(service.parseCommands("2639各40,2633各40", odds))
+                .extracting(item -> item.items().size()).containsExactly(1, 1);
     }
 
     @Test
@@ -677,7 +734,7 @@ class LotteryBettingServiceTest {
                 "四定配1234567配1234567" + secondFilters, odds);
         List<LotteryBettingService.ParsedBet> secondReordered = service.parse(
                 "配1234567配1234567四定" + secondFilters, odds);
-        assertThat(List.of(first.size(), second.size())).containsExactly(4_241, 5_856);
+        assertThat(List.of(first.size(), second.size())).containsExactly(3_830, 5_529);
         assertThat(first).containsExactlyElementsOf(firstReordered);
         assertThat(second).containsExactlyElementsOf(secondReordered);
     }
@@ -714,45 +771,44 @@ class LotteryBettingServiceTest {
                 .extracting(LotteryBettingService.ParsedBet::selection)
                 .containsExactlyElementsOf(service.parse(prefix + "取两兄弟" + suffix, odds)
                         .stream().map(LotteryBettingService.ParsedBet::selection).toList());
-        assertThat(service.parse(prefix + "取兄弟" + suffix, odds)).hasSize(1_552);
+        assertThat(service.parse(prefix + "取兄弟" + suffix, odds)).hasSize(1_536);
     }
 
     @Test
     void twoOppositePairsRequireTwoDisjointPositionPairs() {
-        assertThat(service.parse("四定取两对数各1", odds)).hasSize(100)
+        assertThat(service.parse("四定取两对数各1", odds)).hasSize(270)
                 .extracting(LotteryBettingService.ParsedBet::selection)
                 .contains("0505", "0516").doesNotContain("0511", "0005");
-        assertThat(service.parse("四定除两对数各1", odds)).hasSize(9_900);
+        assertThat(service.parse("四定除两对数各1", odds)).hasSize(9_730);
         assertThat(service.parse("四定取二对数各1", odds))
                 .containsExactlyElementsOf(service.parse("四定取两对数各1", odds));
     }
 
     @Test
-    void specifiedOppositeGroupsRequireExactAdjacentSequencesAndTakeGroupsAreAlternatives() {
-        assertThat(service.parse("二定取对数05取对数16各1", odds)).hasSize(6)
+    void specifiedOppositeGroupsMatchDigitsAtAnyPositionsAndTakeGroupsAreAlternatives() {
+        assertThat(service.parse("二定取对数05取对数16各1", odds)).hasSize(24)
                 .extracting(LotteryBettingService.ParsedBet::selection)
-                .containsExactlyInAnyOrder("05XX", "X05X", "XX05", "16XX", "X16X", "XX16")
-                .doesNotContain("0X5X", "50XX", "61XX");
-        assertThat(service.parse("三定取对数05取对数16各1", odds)).hasSize(120)
+                .contains("05XX", "X05X", "XX05", "0X5X", "50XX", "61XX")
+                .doesNotContain("00XX", "11XX");
+        assertThat(service.parse("三定取对数05取对数16各1", odds)).hasSize(432)
                 .extracting(LotteryBettingService.ParsedBet::selection)
-                .contains("050X", "X051", "160X", "X161")
-                .doesNotContain("0X51", "50X1", "61X0");
-        assertThat(service.parse("五位二定取对数05取对数16各1", odds)).hasSize(2)
+                .contains("050X", "X051", "160X", "X161", "0X51", "50X1", "61X0");
+        assertThat(service.parse("五位二定取对数05取对数16各1", odds)).hasSize(16)
                 .extracting(LotteryBettingService.ParsedBet::selection)
-                .containsExactlyInAnyOrder("XXX05", "XXX16");
-        assertThat(service.parse("二定除对数05除对数16各1", odds)).hasSize(594)
+                .contains("XXX05", "XXX50", "1XXX6", "6XXX1");
+        assertThat(service.parse("二定除对数05除对数16各1", odds)).hasSize(576)
                 .extracting(LotteryBettingService.ParsedBet::selection)
-                .doesNotContain("05XX", "X05X", "XX05", "16XX", "X16X", "XX16")
-                .contains("0X5X", "50XX", "61XX");
+                .doesNotContain("05XX", "X05X", "XX05", "16XX", "X16X", "XX16",
+                        "0X5X", "50XX", "61XX");
     }
 
     @Test
     void supportsPostfixOppositePairAliasesAndRejectsUnparsedPairText() {
-        assertThat(service.parse("四定16对各1", odds)).hasSize(299)
+        assertThat(service.parse("四定16对各1", odds)).hasSize(974)
                 .containsExactlyElementsOf(service.parse("四定取对数16各1", odds));
         assertThat(service.parse("四定取16对各1", odds))
                 .containsExactlyElementsOf(service.parse("四定取对数16各1", odds));
-        assertThat(service.parse("四定除38对各1", odds)).hasSize(9_701)
+        assertThat(service.parse("四定除38对各1", odds)).hasSize(9_026)
                 .containsExactlyElementsOf(service.parse("四定除对数38各1", odds));
 
         assertThatThrownBy(() -> service.parse("四定1对各1", odds)).hasMessageContaining("无法识别");
@@ -767,11 +823,11 @@ class LotteryBettingServiceTest {
                 + prefix + "除三兄弟值范围7-28排除39除两对数各0.5\n"
                 + prefix + "取兄弟除三兄弟值范围7-29排除39除两对数各1";
         List<LotteryBettingService.ParsedCommand> parsed = service.parseCommands(command, odds);
-        assertThat(parsed).extracting(item -> item.items().size()).containsExactly(3_024, 2_568, 1_552);
-        assertThat(parsed.stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(7_144);
+        assertThat(parsed).extracting(item -> item.items().size()).containsExactly(2_988, 2_532, 1_536);
+        assertThat(parsed.stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(7_056);
         assertThat(parsed.stream().flatMap(item -> item.items().stream())
                 .map(LotteryBettingService.ParsedBet::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("3743.2");
+                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("3698.4");
     }
 
     @Test
@@ -789,11 +845,11 @@ class LotteryBettingServiceTest {
             assertThat(parsed).extracting(LotteryBettingService.ParsedCommand::content)
                     .containsExactlyElementsOf(expected);
             assertThat(parsed).extracting(item -> item.items().size())
-                    .containsExactly(4_240, 3_010, 4_321);
-            assertThat(parsed.stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(11_571);
+                    .containsExactly(3_897, 2_761, 3_984);
+            assertThat(parsed.stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(10_642);
             assertThat(parsed.stream().flatMap(item -> item.items().stream())
                     .map(LotteryBettingService.ParsedBet::amount)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("2314.2");
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("2128.4");
         }
 
         List<String> leadingDecimalAmounts = List.of(
@@ -805,7 +861,7 @@ class LotteryBettingServiceTest {
         assertThat(shorthandParsed).extracting(LotteryBettingService.ParsedCommand::content)
                 .containsExactlyElementsOf(leadingDecimalAmounts);
         assertThat(shorthandParsed).extracting(item -> item.items().size())
-                .containsExactly(4_240, 3_010, 4_321);
+                .containsExactly(3_897, 2_761, 3_984);
         assertThat(shorthandParsed.stream().flatMap(item -> item.items().stream()))
                 .allSatisfy(item -> assertThat(item.amount()).isEqualByComparingTo("0.2"));
 
