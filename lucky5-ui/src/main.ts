@@ -37,6 +37,7 @@ import './permission'
 
 import '@/plugins/tongji' // 百度统计
 import Logger from '@/utils/Logger'
+import { redirectRoomPwaLaunch } from '@/utils/roomPwa'
 
 import VueDOMPurifyHTML from 'vue-dompurify-html' // 解决v-html 的安全隐患
 
@@ -97,6 +98,6 @@ const setupAll = async () => {
   app.mount('#app')
 }
 
-setupAll()
+if (!redirectRoomPwaLaunch()) setupAll()
 
 Logger.prettyPrimary(`欢迎使用`, import.meta.env.VITE_APP_TITLE)

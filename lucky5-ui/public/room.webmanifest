@@ -1,0 +1,27 @@
+{
+  "id": "/pwa-launch",
+  "name": "会员房间",
+  "short_name": "会员房间",
+  "description": "会员房间桌面入口",
+  "lang": "zh-CN",
+  "start_url": "/pwa-launch",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f5f5f7",
+  "theme_color": "#f5f5f7",
+  "icons": [
+    {
+      "src": "/room-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/room-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

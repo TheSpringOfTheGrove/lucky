@@ -26,6 +26,7 @@ import logo from '@/assets/imgs/logo.png'
 import robotAvatar from '@/assets/lottery/robot-avatar.png'
 import scratchButton from '@/assets/lottery/scratch-button.jpg'
 import { useRoomChatViewport } from './useRoomChatViewport'
+import { setupRoomPwa } from '@/utils/roomPwa'
 
 type ChatKind = 'member' | 'other' | 'robot'
 type ChatType = 'text' | 'order' | 'amount' | 'draw'
@@ -1473,6 +1474,7 @@ watch(
 )
 
 onMounted(async () => {
+  setupRoomPwa()
   restoreScratchLauncherTop()
   restorePlayerSentAtOverrides()
   window.addEventListener('resize', handleRoomResize)
