@@ -375,8 +375,8 @@ export default defineComponent({
 
     const menuSelect = (index: string) => {
       horizontalOverflowOpened.value = false
-      // 平板使用常驻展开的侧栏；只有手机选中菜单后自动收起。
-      if (appStore.getMobile && window.innerWidth < 768) {
+      // 平板使用常驻展开的侧栏；手机即使请求桌面版网页也应在选中后收起。
+      if (appStore.getMobile) {
         appStore.setCollapse(true)
       }
       if (props.menuSelect) {

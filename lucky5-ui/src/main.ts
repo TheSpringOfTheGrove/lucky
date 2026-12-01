@@ -37,6 +37,7 @@ import './permission'
 
 import '@/plugins/tongji' // 百度统计
 import Logger from '@/utils/Logger'
+import { syncPhysicalPhoneClass } from '@/utils/mobileViewport'
 import { redirectRoomPwaLaunch } from '@/utils/roomPwa'
 
 import VueDOMPurifyHTML from 'vue-dompurify-html' // 解决v-html 的安全隐患
@@ -51,6 +52,10 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   window.location.reload()
 })
+
+// Some mobile browsers request a desktop-width layout and ignore the CSS viewport.
+// Mark real phones before mounting so the admin can still render its mobile layout.
+syncPhysicalPhoneClass()
 
 // 创建实例
 const setupAll = async () => {

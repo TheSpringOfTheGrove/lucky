@@ -151,7 +151,9 @@ body.lucky-admin-theme .dashboard-breadcrumb {
   display: none;
 }
 
-@media (max-width: 767px) {
+// Some mobile browsers request a desktop layout viewport. device-width keeps
+// the admin responsive rules tied to the physical phone in that mode.
+@media (max-width: 767px), (max-device-width: 767px) {
   html:has(body.lucky-admin-theme) {
     height: auto;
     overflow-x: hidden;
@@ -256,7 +258,7 @@ body.lucky-admin-theme .dashboard-breadcrumb {
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-device-width: 767px) {
   body.lucky-admin-theme {
     .luck-layout .lucky-page.lucky-page {
       min-width: 0;

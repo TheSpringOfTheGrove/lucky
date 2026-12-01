@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { provide, computed, watch, onMounted } from 'vue'
+import { provide, computed, watch, onBeforeUnmount, onMounted, ref } from 'vue'
 import { propTypes } from '@/utils/propTypes'
 import { ComponentSize, ElConfigProvider } from 'element-plus'
 import { useLocaleStore } from '@/store/modules/locale'
@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/modules/app'
 import { setCssVar } from '@/utils'
 import { useDesign } from '@/hooks/web/useDesign'
 import { normalizeLayout } from '@/utils/layout'
+import { syncPhysicalPhoneClass } from '@/utils/mobileViewport'
 
 const { variables } = useDesign()
 
@@ -25,12 +26,29 @@ onMounted(() => {
 })
 
 const { width } = useWindowSize()
+const physicalPhone = ref(syncPhysicalPhoneClass())
+
+const refreshPhysicalPhone = () => {
+  physicalPhone.value = syncPhysicalPhoneClass()
+}
+
+onMounted(() => {
+  window.addEventListener('orientationchange', refreshPhysicalPhone)
+  window.addEventListener('pageshow', refreshPhysicalPhone)
+  window.visualViewport?.addEventListener('resize', refreshPhysicalPhone)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('orientationchange', refreshPhysicalPhone)
+  window.removeEventListener('pageshow', refreshPhysicalPhone)
+  window.visualViewport?.removeEventListener('resize', refreshPhysicalPhone)
+})
 
 // 监听窗口变化
 watch(
-  () => width.value,
-  (width: number) => {
-    if (width < 768) {
+  () => [width.value, physicalPhone.value] as const,
+  ([width, physicalPhone]) => {
+    if (width < 768 || physicalPhone) {
       if (!appStore.getMobile) {
         appStore.setMobile(true)
         appStore.setCollapse(true)

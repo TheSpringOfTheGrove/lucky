@@ -461,4 +461,21 @@ onBeforeUnmount(() => {
     width: 78px;
   }
 }
+
+:global(html.lucky-physical-phone) .dashboard-top-grid,
+:global(html.lucky-physical-phone) .dashboard-service-grid,
+:global(html.lucky-physical-phone) .dashboard-settings-card__content {
+  grid-template-columns: 1fr;
+}
+
+:global(html.lucky-physical-phone) .dashboard-info-card,
+:global(html.lucky-physical-phone) .dashboard-settings-card,
+:global(html.lucky-physical-phone) .dashboard-service-card {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+
+:global(html.lucky-physical-phone) .dashboard-info-card__icon,
+:global(html.lucky-physical-phone) .dashboard-service-card__icon {
+  width: 78px;
+}
 </style>
