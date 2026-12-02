@@ -373,8 +373,9 @@ public class LotteryServiceImpl implements LotteryService {
         List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
                 .orderByAsc(MemberDO::getId));
         long memberReadMs = elapsedMillis(startedAt);
-        List<OrderDO> orders = Stream.concat(recentRebateOrders("已中奖").stream(),
-                        recentRebateOrders("未中奖").stream())
+        List<OrderDO> orders = Stream.of("已中奖", "未中奖")
+                .flatMap(status -> Stream.concat(recentRebateOrders(status, TYPE_PLAYER).stream(),
+                        recentRebateOrders(status, null).stream()))
                 .sorted(Comparator.comparing(OrderDO::getCreateTime,
                                 Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(OrderDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
@@ -415,14 +416,19 @@ public class LotteryServiceImpl implements LotteryService {
         return result;
     }
 
-    private List<OrderDO> recentRebateOrders(String status) {
-        return orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
+    private List<OrderDO> recentRebateOrders(String status, String orderType) {
+        LambdaQueryWrapper<OrderDO> query = new LambdaQueryWrapper<OrderDO>()
                 .select(OrderDO::getId, OrderDO::getMemberId, OrderDO::getAmount, OrderDO::getStatus,
                         OrderDO::getOrderType, OrderDO::getCreateTime)
-                .and(wrapper -> wrapper.isNull(OrderDO::getOrderType)
-                        .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
                 .eq(OrderDO::getStatus, status)
-                .orderByDesc(OrderDO::getCreateTime, OrderDO::getId).last("LIMIT 1000"));
+                .orderByDesc(OrderDO::getCreateTime, OrderDO::getId)
+                .last("LIMIT 1000");
+        if (orderType == null) {
+            query.isNull(OrderDO::getOrderType);
+        } else {
+            query.eq(OrderDO::getOrderType, orderType);
+        }
+        return orderMapper.selectList(query);
     }
 
     @Override
