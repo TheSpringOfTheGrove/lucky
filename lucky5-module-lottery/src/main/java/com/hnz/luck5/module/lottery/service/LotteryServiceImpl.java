@@ -64,6 +64,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.hnz.luck5.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.*;
@@ -372,13 +373,13 @@ public class LotteryServiceImpl implements LotteryService {
         List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
                 .orderByAsc(MemberDO::getId));
         long memberReadMs = elapsedMillis(startedAt);
-        List<OrderDO> orders = orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
-                .select(OrderDO::getId, OrderDO::getMemberId, OrderDO::getAmount, OrderDO::getStatus,
-                        OrderDO::getOrderType, OrderDO::getCreateTime)
-                .and(wrapper -> wrapper.isNull(OrderDO::getOrderType)
-                        .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
-                .in(OrderDO::getStatus, "已中奖", "未中奖")
-                .orderByDesc(OrderDO::getCreateTime, OrderDO::getId).last("LIMIT 1000"));
+        List<OrderDO> orders = Stream.concat(recentRebateOrders("已中奖").stream(),
+                        recentRebateOrders("未中奖").stream())
+                .sorted(Comparator.comparing(OrderDO::getCreateTime,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(OrderDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(1000)
+                .toList();
         long orderReadMs = elapsedMillis(startedAt) - memberReadMs;
         List<String> orderIds = orders.stream().map(OrderDO::getId).toList();
         boolean separateDragonRebate = enabled("dragonTigerSeparateRebate", userId);
@@ -412,6 +413,16 @@ public class LotteryServiceImpl implements LotteryService {
                     totalMs);
         }
         return result;
+    }
+
+    private List<OrderDO> recentRebateOrders(String status) {
+        return orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
+                .select(OrderDO::getId, OrderDO::getMemberId, OrderDO::getAmount, OrderDO::getStatus,
+                        OrderDO::getOrderType, OrderDO::getCreateTime)
+                .and(wrapper -> wrapper.isNull(OrderDO::getOrderType)
+                        .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
+                .eq(OrderDO::getStatus, status)
+                .orderByDesc(OrderDO::getCreateTime, OrderDO::getId).last("LIMIT 1000"));
     }
 
     @Override
