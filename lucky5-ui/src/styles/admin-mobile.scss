@@ -151,17 +151,17 @@ body.lucky-admin-theme .dashboard-breadcrumb {
   display: none;
 }
 
-@mixin lucky-admin-mobile-shell($html-selector, $body-selector) {
-  #{$html-selector}:has(body.lucky-admin-theme) {
+@media (max-width: 767px) {
+  html:has(body.lucky-admin-theme) {
     height: auto;
     overflow-x: hidden;
     overflow-y: scroll;
     touch-action: pan-x pan-y;
   }
-  #{$html-selector}:has(body.lucky-admin-theme.el-popup-parent--hidden) {
+  html:has(body.lucky-admin-theme.el-popup-parent--hidden) {
     overflow-y: hidden;
   }
-  #{$body-selector} {
+  body.lucky-admin-theme {
     height: auto;
     overflow-x: clip;
     overflow-y: visible;
@@ -257,16 +257,7 @@ body.lucky-admin-theme .dashboard-breadcrumb {
 }
 
 @media (max-width: 767px) {
-  @include lucky-admin-mobile-shell('html', 'body.lucky-admin-theme');
-}
-
-@include lucky-admin-mobile-shell(
-  'html.lucky-physical-phone',
-  'html.lucky-physical-phone body.lucky-admin-theme'
-);
-
-@mixin lucky-admin-mobile-content($body-selector) {
-  #{$body-selector} {
+  body.lucky-admin-theme {
     .luck-layout .lucky-page.lucky-page {
       min-width: 0;
       padding: 0 15px 15px;
@@ -969,9 +960,3 @@ body.lucky-admin-theme .dashboard-breadcrumb {
     }
   }
 }
-
-@media (max-width: 767px) {
-  @include lucky-admin-mobile-content('body.lucky-admin-theme');
-}
-
-@include lucky-admin-mobile-content('html.lucky-physical-phone body.lucky-admin-theme');
