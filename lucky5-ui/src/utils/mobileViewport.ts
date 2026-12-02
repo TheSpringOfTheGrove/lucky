@@ -6,14 +6,12 @@ const PHONE_USER_AGENT = /Android.+Mobile|iPhone|iPod|IEMobile|Windows Phone|web
 export const isPhysicalPhone = (): boolean => {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
 
-  const hasTouch =
-    navigator.maxTouchPoints > 0 || window.matchMedia?.('(any-pointer: coarse)').matches === true
-  if (!hasTouch) return false
-
   const screenWidth = Number(window.screen?.width) || Number.POSITIVE_INFINITY
   const screenHeight = Number(window.screen?.height) || Number.POSITIVE_INFINITY
   const shortSide = Math.min(screenWidth, screenHeight)
 
+  // Desktop-site mode can hide both the mobile UA and touch capability. The
+  // physical screen size must therefore be allowed to identify a phone alone.
   return shortSide <= PHONE_SHORT_SIDE_MAX || PHONE_USER_AGENT.test(navigator.userAgent)
 }
 
