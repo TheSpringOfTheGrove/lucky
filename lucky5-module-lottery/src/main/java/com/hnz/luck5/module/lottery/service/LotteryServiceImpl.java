@@ -367,22 +367,51 @@ public class LotteryServiceImpl implements LotteryService {
 
     @Override
     public List<Map<String, Object>> getRebateMembers() {
+        long startedAt = System.nanoTime();
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
         List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
                 .orderByAsc(MemberDO::getId));
+        long memberReadMs = elapsedMillis(startedAt);
         List<OrderDO> orders = orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
+                .select(OrderDO::getId, OrderDO::getMemberId, OrderDO::getAmount, OrderDO::getStatus,
+                        OrderDO::getOrderType, OrderDO::getCreateTime)
                 .and(wrapper -> wrapper.isNull(OrderDO::getOrderType)
                         .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
                 .in(OrderDO::getStatus, "已中奖", "未中奖")
-                .orderByDesc(OrderDO::getCreateTime).last("LIMIT 1000"));
+                .orderByDesc(OrderDO::getCreateTime, OrderDO::getId).last("LIMIT 1000"));
+        long orderReadMs = elapsedMillis(startedAt) - memberReadMs;
         List<String> orderIds = orders.stream().map(OrderDO::getId).toList();
         boolean separateDragonRebate = enabled("dragonTigerSeparateRebate", userId);
         List<BetItemDO> items = !separateDragonRebate || orderIds.isEmpty() ? List.of() : betItemMapper.selectList(
-                new LambdaQueryWrapper<BetItemDO>().in(BetItemDO::getOrderId, orderIds));
+                new LambdaQueryWrapper<BetItemDO>()
+                        .select(BetItemDO::getId, BetItemDO::getOrderId, BetItemDO::getPlay,
+                                BetItemDO::getSnapshotJson, BetItemDO::getAmount)
+                        .in(BetItemDO::getOrderId, orderIds));
         Map<String, List<BetItemDO>> itemsByOrder = itemsByOrderWithExpandedSnapshots(items);
-        List<RebateRecordDO> rebates = rebateRecordMapper.selectList(null);
-        return members.stream().map(item -> memberMap(item, rebateCalculator.calculate(item, orders, itemsByOrder,
-                rebates, separateDragonRebate))).toList();
+        long itemReadMs = elapsedMillis(startedAt) - memberReadMs - orderReadMs;
+        List<RebateRecordDO> rebates = rebateRecordMapper.selectList(new LambdaQueryWrapper<RebateRecordDO>()
+                .select(RebateRecordDO::getMemberId, RebateRecordDO::getNormalBet,
+                        RebateRecordDO::getDragonBet, RebateRecordDO::getCreateTime));
+        long rebateReadMs = elapsedMillis(startedAt) - memberReadMs - orderReadMs - itemReadMs;
+        Map<String, List<OrderDO>> ordersByMember = orders.stream()
+                .filter(order -> order.getMemberId() != null)
+                .collect(Collectors.groupingBy(OrderDO::getMemberId));
+        Map<String, List<RebateRecordDO>> rebatesByMember = rebates.stream()
+                .filter(rebate -> rebate.getMemberId() != null)
+                .collect(Collectors.groupingBy(RebateRecordDO::getMemberId));
+        List<Map<String, Object>> result = members.stream().map(member -> memberMap(member,
+                rebateCalculator.calculate(member, ordersByMember.getOrDefault(member.getId(), List.of()),
+                        itemsByOrder, rebatesByMember.getOrDefault(member.getId(), List.of()),
+                        separateDragonRebate))).toList();
+        long totalMs = elapsedMillis(startedAt);
+        if (totalMs >= 500) {
+            LOGGER.info("Lucky5 rebate member list timing: user={}, members={}, orders={}, items={}, records={}, "
+                            + "memberReadMs={}, orderReadMs={}, itemReadMs={}, recordReadMs={}, calculateMs={}, totalMs={}",
+                    userId, members.size(), orders.size(), items.size(), rebates.size(), memberReadMs, orderReadMs,
+                    itemReadMs, rebateReadMs, totalMs - memberReadMs - orderReadMs - itemReadMs - rebateReadMs,
+                    totalMs);
+        }
+        return result;
     }
 
     @Override
