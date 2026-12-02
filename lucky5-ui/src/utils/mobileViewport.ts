@@ -1,7 +1,7 @@
 const PHYSICAL_PHONE_CLASS = 'lucky-physical-phone'
 const PHONE_SHORT_SIDE_MAX = 600
 
-const PHONE_USER_AGENT = /Android.+Mobile|iPhone|iPod|IEMobile|Windows Phone|webOS/i
+const PHONE_USER_AGENT = /Android.+Mobile|iPhone|iPod|IEMobile|Windows Phone|webOS|HeyTapBrowser/i
 
 export const isPhysicalPhone = (): boolean => {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
