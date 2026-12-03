@@ -99,6 +99,13 @@ export const saveMemberApi = (data: Record<string, any>) =>
 export const getMemberSnapshotsApi = () =>
   request.get<Record<string, any>[]>({ url: `${base}/members/snapshot` })
 
+export const getMemberStatisticsApi = (timeType: number) =>
+  request.get<Record<string, any>[]>({
+    url: `${base}/members/statistics`,
+    params: { timeType },
+    silentError: true
+  })
+
 export const transferMemberApi = (id: string, amount: number, type: '上分' | '下分') =>
   request.post({ url: `${base}/members/${id}/transfer`, data: { amount, type } })
 

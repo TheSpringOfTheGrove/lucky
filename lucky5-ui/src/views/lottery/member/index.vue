@@ -7,10 +7,12 @@ import {
   onDeactivated,
   onMounted,
   reactive,
-  ref
+  ref,
+  watch
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import QRCode from 'qrcode'
+import { getMemberStatisticsApi } from '@/api/lottery'
 import { useLucky5Store } from '@/store/modules/lottery'
 import { legacyFooterHeaders } from '@/views/lottery/utils/legacyTable'
 import { lotteryPlayerAvatarSrc } from '@/views/lottery/utils/playerAvatar'
@@ -52,9 +54,18 @@ const transferSubmitting = ref(false)
 const pullers = computed(() => [
   ...new Set(store.members.map((item) => item.partner).filter((item) => item && item !== '无'))
 ])
+const memberStatistics = ref<Record<string, { totalBet: number; profitLoss: number }>>({})
+const memberStatisticsType = ref(0)
+const statisticMembers = computed(() => {
+  if (timeType.value === 0 || memberStatisticsType.value !== timeType.value) return store.members
+  return store.members.map((item) => ({
+    ...item,
+    ...(memberStatistics.value[item.id] || { totalBet: 0, profitLoss: 0 })
+  }))
+})
 const rows = computed(() => {
   const keyword = memberSearchInput.value.trim().toLocaleLowerCase()
-  return store.members.filter((item) => {
+  return statisticMembers.value.filter((item) => {
     if (puller.value && item.partner !== puller.value) return false
     if (!keyword) return true
     return [item.name, item.externalNickname].some((value) =>
@@ -88,10 +99,10 @@ const linkEntries = computed(() => {
   return entries.filter((item) => item.url)
 })
 const realMembers = computed(() =>
-  store.members.filter((item) => item.memberType !== 'BOT' && !item.autoProxy)
+  statisticMembers.value.filter((item) => item.memberType !== 'BOT' && !item.autoProxy)
 )
 const proxyMembers = computed(() =>
-  store.members.filter((item) => item.memberType === 'BOT' || item.autoProxy)
+  statisticMembers.value.filter((item) => item.memberType === 'BOT' || item.autoProxy)
 )
 const totalBalance = computed(() =>
   store.members.reduce((sum, item) => sum + Number(item.balance || 0), 0)
@@ -103,7 +114,7 @@ const realBalance = computed(() =>
   realMembers.value.reduce((sum, item) => sum + Number(item.balance || 0), 0)
 )
 const totalBet = computed(() =>
-  store.members.reduce((sum, item) => sum + Number(item.totalBet || 0), 0)
+  statisticMembers.value.reduce((sum, item) => sum + Number(item.totalBet || 0), 0)
 )
 const proxyBet = computed(() =>
   proxyMembers.value.reduce((sum, item) => sum + Number(item.totalBet || 0), 0)
@@ -112,7 +123,7 @@ const realBet = computed(() =>
   realMembers.value.reduce((sum, item) => sum + Number(item.totalBet || 0), 0)
 )
 const totalProfit = computed(() =>
-  store.members.reduce((sum, item) => sum + Number(item.profitLoss || 0), 0)
+  statisticMembers.value.reduce((sum, item) => sum + Number(item.profitLoss || 0), 0)
 )
 const proxyProfit = computed(() =>
   proxyMembers.value.reduce((sum, item) => sum + Number(item.profitLoss || 0), 0)
@@ -298,16 +309,67 @@ const formatStatistic = (value: number) => {
 }
 
 let memberRefreshTimer: number | undefined
+let memberStatisticsRefreshTimer: number | undefined
+let memberStatisticsRequestId = 0
+
+const refreshMemberStatistics = async () => {
+  const selectedType = timeType.value
+  if (selectedType === 0) {
+    memberStatisticsRequestId += 1
+    memberStatistics.value = {}
+    memberStatisticsType.value = 0
+    return
+  }
+  const requestId = ++memberStatisticsRequestId
+  try {
+    const snapshots = await getMemberStatisticsApi(selectedType)
+    if (requestId !== memberStatisticsRequestId || selectedType !== timeType.value) return
+    memberStatistics.value = Object.fromEntries(
+      snapshots.map((item) => [
+        item.id,
+        {
+          totalBet: Number(item.totalBet || 0),
+          profitLoss: Number(item.profitLoss || 0)
+        }
+      ])
+    )
+    memberStatisticsType.value = selectedType
+  } catch (error: any) {
+    console.warn('[Lucky5] 会员时间段统计刷新失败', {
+      timeType: selectedType,
+      message: error?.message || String(error)
+    })
+  }
+}
+
 const startMemberRefresh = () => {
-  if (memberRefreshTimer) return
-  void store.refreshMembers()
-  memberRefreshTimer = window.setInterval(() => void store.refreshMembers(), 2_000)
+  if (!memberRefreshTimer) {
+    void store.refreshMembers()
+    memberRefreshTimer = window.setInterval(() => void store.refreshMembers(), 2_000)
+  }
+  if (!memberStatisticsRefreshTimer) {
+    void refreshMemberStatistics()
+    memberStatisticsRefreshTimer = window.setInterval(() => void refreshMemberStatistics(), 5_000)
+  }
 }
 const stopMemberRefresh = () => {
-  if (!memberRefreshTimer) return
-  window.clearInterval(memberRefreshTimer)
-  memberRefreshTimer = undefined
+  memberStatisticsRequestId += 1
+  if (memberRefreshTimer) {
+    window.clearInterval(memberRefreshTimer)
+    memberRefreshTimer = undefined
+  }
+  if (memberStatisticsRefreshTimer) {
+    window.clearInterval(memberStatisticsRefreshTimer)
+    memberStatisticsRefreshTimer = undefined
+  }
 }
+
+watch(timeType, () => {
+  memberStatisticsRequestId += 1
+  memberStatistics.value = {}
+  memberStatisticsType.value = 0
+  void refreshMemberStatistics()
+})
 
 onMounted(startMemberRefresh)
 onActivated(startMemberRefresh)
@@ -365,7 +427,7 @@ onBeforeUnmount(stopMemberRefresh)
       </div>
 
       <PaginatedTable
-        :key="`${puller}:${memberSearchInput}`"
+        :key="`${timeType}:${puller}:${memberSearchInput}`"
         mobile-layout="member-scroll"
         :data="rows"
         :expand-row-keys="rows.map((row) => row.id)"
