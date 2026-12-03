@@ -161,6 +161,21 @@ body.lucky-admin-theme .dashboard-breadcrumb {
   html:has(body.lucky-admin-theme.el-popup-parent--hidden) {
     overflow-y: hidden;
   }
+  html.lucky-admin-menu-open {
+    height: 100%;
+    overflow: hidden !important;
+    overscroll-behavior: none;
+  }
+  body.lucky-admin-theme.lucky-admin-menu-open {
+    position: fixed !important;
+    top: var(--lucky-admin-menu-scroll-offset, 0) !important;
+    right: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden !important;
+    overscroll-behavior: none;
+  }
   body.lucky-admin-theme {
     height: auto;
     overflow-x: clip;
@@ -231,6 +246,17 @@ body.lucky-admin-theme .dashboard-breadcrumb {
     }
     .lucky-admin-sidebar-shell--open {
       transform: translateX(0);
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      .lucky-admin-menu,
+      .lucky-admin-menu > .el-scrollbar,
+      .lucky-admin-menu > .el-scrollbar > .el-scrollbar__wrap {
+        overscroll-behavior-y: contain;
+      }
+    }
+    .lucky-admin-drawer-mask {
+      overscroll-behavior: none;
+      touch-action: none;
     }
     .lucky-admin-content-shell {
       position: relative !important;
