@@ -366,6 +366,24 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
+    public List<Map<String, Object>> getMemberStatistics(Integer timeType) {
+        HistoryRange range = historyRange(timeType);
+        if (range.start() == null || range.end() == null) {
+            return memberMapper.selectList(new LambdaQueryWrapper<MemberDO>().orderByAsc(MemberDO::getId)).stream()
+                    .map(item -> map("id", item.getId(), "totalBet", money(item.getTotalBet()),
+                            "profitLoss", money(item.getProfitLoss())))
+                    .toList();
+        }
+        Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
+        return memberMapper.selectMemberStatistics(TenantContextHolder.getRequiredTenantId(), userId,
+                        range.start(), range.end()).stream()
+                .map(item -> map("id", String.valueOf(item.get("member_id")),
+                        "totalBet", money(decimalValue(item.get("total_bet"))),
+                        "profitLoss", money(decimalValue(item.get("profit_loss")))))
+                .toList();
+    }
+
+    @Override
     public List<Map<String, Object>> getRebateMembers() {
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
         List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
