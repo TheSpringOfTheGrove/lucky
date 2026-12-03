@@ -42,6 +42,8 @@ public interface LotteryService {
 
     List<Map<String, Object>> getMemberSnapshots();
 
+    List<Map<String, Object>> getMemberStatistics(Integer timeType);
+
     List<Map<String, Object>> getRebateMembers();
 
     void transferMember(String id, LotteryReqVO.Transfer reqVO);

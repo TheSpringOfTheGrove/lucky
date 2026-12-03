@@ -127,6 +127,13 @@ public class LotteryController {
         return success(lotteryService.getMemberSnapshots());
     }
 
+    @GetMapping("/members/statistics")
+    @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
+    public CommonResult<List<Map<String, Object>>> getMemberStatistics(
+            @RequestParam(defaultValue = "0") Integer timeType) {
+        return success(lotteryService.getMemberStatistics(timeType));
+    }
+
     @PutMapping("/members/{id}")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
     public CommonResult<String> updateMember(@PathVariable String id, @Valid @RequestBody LotteryReqVO.Member reqVO) {
