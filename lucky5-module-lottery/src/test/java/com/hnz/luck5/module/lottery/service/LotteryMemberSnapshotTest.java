@@ -2,6 +2,8 @@ package com.hnz.luck5.module.lottery.service;
 
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
 import com.hnz.luck5.module.lottery.dal.mysql.MemberMapper;
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +18,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,8 +31,14 @@ class LotteryMemberSnapshotTest {
 
     @BeforeEach
     void setUp() {
+        TenantContextHolder.setTenantId(1L);
         service = new LotteryServiceImpl();
         ReflectionTestUtils.setField(service, "memberMapper", memberMapper);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
     }
 
     @Test
@@ -66,5 +75,20 @@ class LotteryMemberSnapshotTest {
 
         assertThat(service.getMemberSnapshots()).singleElement()
                 .satisfies(snapshot -> assertThat(snapshot.get("status")).isEqualTo("离线"));
+    }
+
+    @Test
+    void statisticsExposeRequestedRangeAggregates() {
+        when(memberMapper.selectMemberStatistics(eq(1L), eq(1L), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(List.of(Map.of(
+                "member_id", "M-3",
+                "total_bet", new BigDecimal("88.50"),
+                "profit_loss", new BigDecimal("12.25"))));
+
+        assertThat(service.getMemberStatistics(1)).singleElement().satisfies(snapshot -> {
+            assertThat(snapshot.get("id")).isEqualTo("M-3");
+            assertThat(snapshot.get("totalBet")).isEqualTo(new BigDecimal("88.50"));
+            assertThat(snapshot.get("profitLoss")).isEqualTo(new BigDecimal("12.25"));
+        });
     }
 }
