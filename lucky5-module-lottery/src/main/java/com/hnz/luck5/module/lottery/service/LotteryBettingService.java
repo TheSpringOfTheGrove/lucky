@@ -539,12 +539,31 @@ public class LotteryBettingService {
         if ("五位二定".equals(playToken) || playToken != null && playToken.endsWith("现")) {
             return null;
         }
+        if (playToken == null) {
+            addImplicitPositionSumSlots(groups, expression.substring(cursor));
+        }
         int count = playToken == null ? Math.max(2, groups.size())
                 : CHINESE_COUNT.get(playToken.charAt(0));
         if (groups.size() > count) throw exception(BET_CONTENT_INVALID);
         boolean upperPrize = expression.substring(cursor).startsWith("上奖");
         List<String> selections = expandDocumentPositionGroups(groups, count, upperPrize);
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
+    }
+
+    /**
+     * A position sum filter also identifies the positions that must exist in an implicit positioning command.
+     * For example, {@code 千1个2千百合3十个合4} is a four-position command: the unlisted 百、十 positions
+     * use the full digit pool before the filters are applied. An explicit 二定/三定/四定 token still wins and
+     * is therefore handled without this inference.
+     */
+    private void addImplicitPositionSumSlots(Map<Integer, Set<Character>> groups, String filters) {
+        Matcher sums = Pattern.compile("(?:取|除)?((?:头|千|百|十|尾|个){1,4})合[0-9]+")
+                .matcher(filters);
+        while (sums.find()) {
+            for (Integer position : positionIndexes(sums.group(1))) {
+                groups.putIfAbsent(position, chars(DIGITS));
+            }
+        }
     }
 
     private List<String> expandDocumentPositionGroups(Map<Integer, Set<Character>> groups, int count,
@@ -621,10 +640,12 @@ public class LotteryBettingService {
                 Pattern.compile("^(?:取|除)?(?:值[0-9]+值[0-9]+|值范围[0-9]+-[0-9]+)"),
                 Pattern.compile("^(取|除)(?:两|二)对数"),
                 Pattern.compile("^(取|除)对数[0-9]*"),
+                // Match repeat/sibling rules before positional attribute strings. Otherwise
+                // "除双双重" is prematurely consumed as "除双双" and leaves an invalid "重".
+                Pattern.compile("^(取|除)(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)"),
                 Pattern.compile("^(取|除)[大小单双X]{2,5}"),
                 Pattern.compile("^(取|除)四[大小]"),
                 Pattern.compile("^(取|除)乘号位置(?:千|百|十|个|五)+"),
-                Pattern.compile("^(取|除)(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)"),
                 Pattern.compile("^(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)"));
         String remaining = filters;
         while (!remaining.isEmpty()) {

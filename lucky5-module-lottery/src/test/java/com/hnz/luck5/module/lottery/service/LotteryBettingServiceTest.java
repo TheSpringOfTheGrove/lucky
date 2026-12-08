@@ -889,6 +889,35 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void positionSumFiltersFillImplicitFourPositionSlots() {
+        String filters = "两数合246三数合234567千百合1234567890十个合1234567890"
+                + "除两双重除三重除四重除四兄弟各.1";
+        String implicit = "千1234567890个1234567890" + filters;
+        String explicit = "千1234567890个1234567890四定" + filters;
+
+        assertThat(service.parse(explicit, odds)).hasSize(8_244);
+        assertThat(service.parse(implicit, odds))
+                .containsExactlyElementsOf(service.parse(explicit, odds))
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
+
+        String referenceCommand = "千1234567890个1234567890两数合246三数合234567"
+                + "千百合1234567890十个合1234567890除双双重三重四重四兄弟各.1";
+        assertThat(service.parse(referenceCommand, odds))
+                .hasSize(8_244)
+                .containsExactlyElementsOf(service.parse(implicit, odds));
+
+        String customerCommand = "千123456789个234567890两数合246三数合234567"
+                + "千百合123456789十个合123456789除双双重三重四重四兄弟各1";
+        String explicitCustomerCommand = customerCommand.replace("两数合", "四定两数合");
+        assertThat(service.parse(customerCommand, odds))
+                .hasSize(5_475)
+                .containsExactlyElementsOf(service.parse(explicitCustomerCommand, odds));
+    }
+
+    @Test
     void supportsLegacyQuickPickFifthBallGenerationAndFilters() {
         assertThat(service.parse("五位二定复式12各1", odds)).hasSize(16)
                 .allSatisfy(item -> assertThat(item.odds()).isEqualByComparingTo("88"));
