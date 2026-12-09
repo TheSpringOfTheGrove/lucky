@@ -1286,11 +1286,12 @@ public class LotteryBettingService {
             result.removeIf(value -> matchesAttributePattern(value, pattern, !take) != take);
         }
 
-        Matcher allSizes = Pattern.compile("(取|除)(?:四|全)([大小])(?![大小单双])").matcher(expression);
-        while (allSizes.find()) {
-            boolean take = "取".equals(allSizes.group(1));
-            boolean big = "大".equals(allSizes.group(2));
-            result.removeIf(value -> matchesAllSizes(value, big) != take);
+        Matcher allAttributes = Pattern.compile("(取|除)(?:四|全)([大小单双])(?![大小单双])")
+                .matcher(expression);
+        while (allAttributes.find()) {
+            boolean take = "取".equals(allAttributes.group(1));
+            char attribute = allAttributes.group(2).charAt(0);
+            result.removeIf(value -> matchesAllAttribute(value, attribute) != take);
         }
 
         Matcher wildcardPositions = Pattern.compile("(取|除)乘号位置((?:头|千|百|十|尾|个|五)+)").matcher(expression);
@@ -1470,13 +1471,21 @@ public class LotteryBettingService {
         return true;
     }
 
-    private boolean matchesAllSizes(String value, boolean big) {
+    private boolean matchesAllAttribute(String value, char attribute) {
         int count = 0;
         for (int index = 0; index < value.length(); index++) {
             char digit = value.charAt(index);
             if (digit == 'X') continue;
             count++;
-            if ((digit >= '5') != big) return false;
+            int number = digit - '0';
+            boolean matches = switch (attribute) {
+                case '大' -> number >= 5;
+                case '小' -> number < 5;
+                case '单' -> number % 2 == 1;
+                case '双' -> number % 2 == 0;
+                default -> false;
+            };
+            if (!matches) return false;
         }
         return count == 4;
     }
