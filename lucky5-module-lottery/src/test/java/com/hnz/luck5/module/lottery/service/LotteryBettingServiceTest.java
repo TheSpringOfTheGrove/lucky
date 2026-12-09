@@ -90,6 +90,25 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void matchesReferenceQuickPickCompoundOppositeUpperAndAttributeRules() {
+        assertThat(service.parse("二定复式123各1", odds)).hasSize(54);
+        assertThat(service.parse("二定除二定复式123各1", odds)).hasSize(546);
+        assertThat(service.parse("千1二定复式12各1", odds)).hasSize(6);
+        assertThat(service.parse("1配2二现复式12各1", odds)).hasSize(1);
+        assertThat(service.parse("二现除二现复式123各1", odds)).hasSize(49);
+        assertThat(service.parse("五位二定复式12各1", odds)).hasSize(16);
+        assertThat(service.parse("五位二定除五位二定复式12各1", odds)).hasSize(384);
+
+        assertThat(service.parse("二定上奖112各1", odds)).hasSize(18);
+        assertThat(service.parse("二定上奖12各1", odds)).hasSize(12);
+        assertThat(service.parse("四定除双重取对数各1", odds)).hasSize(3_120);
+
+        assertThat(service.parse("二定取单+++取大+++各1", odds)).hasSize(90);
+        assertThat(service.parse("二定除单+++各1", odds)).hasSize(450);
+        assertThat(service.parse("二定除单单++各1", odds)).hasSize(575);
+    }
+
+    @Test
     void followsQuickTranslationDocumentedFilterCounts() {
         assertThat(service.parse("千12四字定取百双除个单各1", odds)).hasSize(500);
         assertThat(service.parse("千12直码取百双不要个单各1", odds)).hasSize(500);
