@@ -796,15 +796,12 @@ public class LotteryBettingService {
             String before = expression.substring(0, modeAt);
             String after = expression.substring(modeAt + "五位二定".length());
             String source = before + after;
-            Matcher complex = Pattern.compile("复式([0-9]+)").matcher(source);
             Matcher reverse = Pattern.compile("([0-9]+)(?:全)?倒").matcher(source);
             Matcher excludedReverse = Pattern.compile("除全转([0-9]+)").matcher(source);
             RotatedFixed rotatedFixed = extractRotatedFiveTwo(expression);
             List<String> selections;
             if (rotatedFixed != null) {
                 selections = applyRotatedFixedFilter(fullFiveTwoSpace(chars(DIGITS)), rotatedFixed);
-            } else if (complex.find()) {
-                selections = fullFiveTwoSpace(chars(complex.group(1)));
             } else if (reverse.find()) {
                 selections = reverseFixedSpace(reverse.group(1), 2, 5, true);
             } else if (excludedReverse.find()) {
@@ -846,17 +843,6 @@ public class LotteryBettingService {
             }
             selections = applyFilters(selections, expression);
             return indexed(selections, chineseCount(count) + "字现", amount, odd.getRate(), content.length());
-        }
-
-        Matcher fixedComplex = Pattern.compile("([二三四])(?:字)?定复式([0-9]+)").matcher(expression);
-        if (fixedComplex.find()) {
-            int count = CHINESE_COUNT.get(fixedComplex.group(1).charAt(0));
-            OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
-            List<String> selections = fullFixedSpace(count, 4, chars(fixedComplex.group(2)));
-            selections = applyFilters(selections, expression);
-            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
-            return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), chineseCount(count) + "定位",
-                    amount, odd.getRate(), content.length());
         }
 
         Matcher inventoryPaired = Pattern.compile(
@@ -1097,12 +1083,6 @@ public class LotteryBettingService {
 
         String before = expression.substring(0, currentMatcher.start());
         String after = expression.substring(currentMatcher.end());
-        Matcher complex = Pattern.compile("^复式([0-9]+)").matcher(after);
-        if (complex.find()) {
-            List<String> result = new ArrayList<>();
-            combinationsWithReplacement(new ArrayList<>(), new ArrayList<>(chars(complex.group(1))), 0, count, result);
-            return result;
-        }
         Matcher trailingPool = Pattern.compile("^([0-9]+)$").matcher(after);
         if (trailingPool.find()) {
             List<String> result = new ArrayList<>();
@@ -1212,6 +1192,19 @@ public class LotteryBettingService {
                     .anyMatch(v -> allowed.contains((char) v)) != take);
         }
 
+        Matcher compoundContains = Pattern.compile(
+                "(取|除)?(?:(?:五位二定)|(?:[二三四](?:字)?(?:定|现)))?复式([0-9]+)")
+                .matcher(expression);
+        while (compoundContains.find()) {
+            boolean take = !"除".equals(compoundContains.group(1));
+            Set<Character> allowed = chars(compoundContains.group(2));
+            result.removeIf(value -> {
+                boolean matches = value.chars().filter(item -> item != 'X')
+                        .allMatch(item -> allowed.contains((char) item));
+                return matches != take;
+            });
+        }
+
         Matcher exclude = Pattern.compile("排除([0-9]+)").matcher(expression);
         while (exclude.find()) {
             Set<Character> denied = chars(exclude.group(1));
@@ -1270,6 +1263,13 @@ public class LotteryBettingService {
                     .anyMatch(sequence -> matchesOppositeSequence(value, sequence)));
         }
 
+        Matcher quickPickAttributes = Pattern.compile("(取|除)([大小单双+]{2,5})(?![大小单双重])")
+                .matcher(expression);
+        while (quickPickAttributes.find()) {
+            boolean take = "取".equals(quickPickAttributes.group(1));
+            String pattern = quickPickAttributes.group(2);
+            result.removeIf(value -> matchesAttributePattern(value, pattern, false) != take);
+        }
         Matcher attributes = Pattern.compile("(取|除)([大小单双X]{2,5})(?![大小单双重])").matcher(expression);
         while (attributes.find()) {
             boolean take = "取".equals(attributes.group(1));
@@ -1450,6 +1450,7 @@ public class LotteryBettingService {
         if (pattern.length() > value.length()) return false;
         for (int index = 0; index < pattern.length(); index++) {
             char digit = value.charAt(index);
+            if (pattern.charAt(index) == '+') continue;
             if (pattern.charAt(index) == 'X') {
                 // Keep legacy take-pattern wildcard behavior; in an exclusion, X denotes an empty position.
                 if (requireBlankX && digit != 'X') return false;
