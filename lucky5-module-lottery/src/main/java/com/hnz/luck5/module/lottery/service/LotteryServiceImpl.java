@@ -201,6 +201,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryMarketRoutingService marketRoutingService;
     @Resource private LotteryBatchInsertService batchInsertService;
     @Resource private LotteryMarketOrderStateService marketOrderStateService;
+    @Resource private LotteryMemberDeletionGuard memberDeletionGuard;
     @Resource private PlatformTransactionManager transactionManager;
     @Resource private Wa55MarketOrderClient marketOrderClient;
     @Resource private SecurityFrameworkService securityFrameworkService;
@@ -1472,6 +1473,11 @@ public class LotteryServiceImpl implements LotteryService {
     public int clearAllMemberFlows(String password) {
         verifyCurrentPassword(password);
         List<MemberDO> members = memberMapper.selectList(null);
+        for (MemberDO member : members) {
+            LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), member.getId(), true);
+            List<String> unsafe = check.flowClearReasons();
+            if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, member.getName() + "：" + String.join("；", unsafe));
+        }
         LocalDateTime now = LocalDateTime.now();
         members.forEach(item -> {
             item.setTotalBet(ZERO);
@@ -1493,6 +1499,9 @@ public class LotteryServiceImpl implements LotteryService {
     @Transactional(rollbackFor = Exception.class)
     public void clearMember(String id) {
         MemberDO member = requireMember(id);
+        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
+        List<String> unsafe = check.flowClearReasons();
+        if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, String.join("；", unsafe));
         member.setTotalBet(ZERO);
         member.setProfitLoss(ZERO);
         member.setFlowClearedAt(LocalDateTime.now());
@@ -1502,10 +1511,20 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
+    public Map<String, Object> getMemberDeletionCheck(String id) {
+        MemberDO member = requireMember(id);
+        return memberDeletionGuard.check(member.getUserId(), id, false).toMap();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteMember(String id) {
         MemberDO member = requireMember(id);
+        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
+        if (!check.allowed()) throw exception(MEMBER_DELETE_BLOCKED, String.join("；", check.reasons()));
+        memberDeletionGuard.stopDependentTasks(member.getUserId(), check.member());
         memberMapper.deleteById(id);
+        normalizePullerRelations();
         log(member.getName(), "删除会员");
     }
 
@@ -2495,8 +2514,8 @@ public class LotteryServiceImpl implements LotteryService {
         Map<String, List<BetItemDO>> itemsByOrder = allItems.stream()
                 .collect(Collectors.groupingBy(BetItemDO::getOrderId, LinkedHashMap::new, Collectors.toList()));
         Map<String, MemberDO> membersById = orders.isEmpty() ? Map.of() : DataPermissionUtils.executeIgnore(() ->
-                memberMapper.selectList(new LambdaQueryWrapper<MemberDO>().eq(MemberDO::getUserId, userId)
-                        .in(MemberDO::getId, orders.stream().map(OrderDO::getMemberId).distinct().toList())))
+                memberMapper.selectIncludingDeletedForUpdate(TenantContextHolder.getRequiredTenantId(), userId,
+                        orders.stream().map(OrderDO::getMemberId).distinct().toList()))
                 .stream().collect(Collectors.toMap(MemberDO::getId, Function.identity(), (first, ignored) -> first,
                         LinkedHashMap::new));
         List<BetItemDO> settledItems = new ArrayList<>(allItems.size());
@@ -2586,9 +2605,9 @@ public class LotteryServiceImpl implements LotteryService {
             member.setBalance(money(balanceBefore.add(memberPayout)));
             member.setProfitLoss(money(value(member.getProfitLoss(), ZERO).add(memberPayout.subtract(memberBet))));
             member.setVersion(memberVersion + 1);
-            int memberUpdated = memberMapper.update(member, new LambdaUpdateWrapper<MemberDO>()
-                    .eq(MemberDO::getId, member.getId()).eq(MemberDO::getUserId, userId)
-                    .eq(MemberDO::getVersion, memberVersion));
+            int memberUpdated = DataPermissionUtils.executeIgnore(() -> memberMapper.updateSettlementIncludingDeleted(
+                    TenantContextHolder.getRequiredTenantId(), userId, member.getId(), memberVersion,
+                    memberVersion + 1, member.getBalance(), member.getProfitLoss()));
             if (memberUpdated != 1) throw exception(BET_STATE_CHANGED);
             BigDecimal ledgerBalance = balanceBefore;
             for (SettlementOrderPlan plan : memberPlans) {

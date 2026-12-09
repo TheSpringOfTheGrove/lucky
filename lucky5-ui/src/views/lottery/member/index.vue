@@ -289,7 +289,20 @@ const openDetails = async (row: any) => {
 
 const deleteMember = async (row: any) => {
   try {
-    await ElMessageBox.confirm(`确认删除会员 ${row.name}？`, '删除会员', { type: 'warning' })
+    const check = await store.getMemberDeletionCheck(row.id)
+    if (!check) return
+    if (!check.allowed) {
+      await ElMessageBox.alert((check.reasons || []).join('；'), `暂不能删除 ${row.name}`, {
+        type: 'warning',
+        confirmButtonText: '知道了'
+      })
+      return
+    }
+    await ElMessageBox.confirm(
+      `确认删除会员 ${row.name}？历史订单、消息和资金流水仍会保留。`,
+      '删除会员',
+      { type: 'warning' }
+    )
     await store.remove('members', row.id)
   } catch {
     // User cancelled.

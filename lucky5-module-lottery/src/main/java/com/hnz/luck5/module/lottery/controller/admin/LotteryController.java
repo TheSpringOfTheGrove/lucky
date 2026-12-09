@@ -233,6 +233,12 @@ public class LotteryController {
         return success(true);
     }
 
+    @GetMapping("/members/{id}/deletion-check")
+    @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
+    public CommonResult<Map<String, Object>> getMemberDeletionCheck(@PathVariable String id) {
+        return success(lotteryService.getMemberDeletionCheck(id));
+    }
+
     @DeleteMapping("/members/{id}")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
     public CommonResult<Boolean> deleteMember(@PathVariable String id) {
