@@ -31,6 +31,7 @@ import com.hnz.luck5.module.system.dal.mysql.dept.UserPostMapper;
 import com.hnz.luck5.module.system.dal.mysql.user.AdminUserMapper;
 import com.hnz.luck5.module.system.enums.common.SexEnum;
 import com.hnz.luck5.module.system.mq.producer.user.AdminUserProducer;
+import com.hnz.luck5.module.system.service.deletion.BusinessDeletionGuard;
 import com.hnz.luck5.module.system.service.dept.DeptService;
 import com.hnz.luck5.module.system.service.dept.PostService;
 import com.hnz.luck5.module.system.service.oauth2.OAuth2TokenService;
@@ -106,6 +107,8 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     private OAuth2TokenService oauth2TokenService;
     @MockitoBean
     private AdminUserProducer adminUserProducer;
+    @MockitoBean
+    private BusinessDeletionGuard businessDeletionGuard;
 
     @BeforeEach
     public void before() {
@@ -423,6 +426,22 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         assertNull(userMapper.selectById(userId));
         // 校验调用次数
         verify(permissionService, times(1)).processUserDeleted(eq(userId));
+        verify(businessDeletionGuard).beforeDeleteUser(dbUser.getTenantId(), userId);
+    }
+
+    @Test
+    public void testDeleteUser_rejectsAccountWithDirectOwners() {
+        AdminUserDO agent = randomAdminUserDO(o -> o.setAccountType("AGENT").setParentAgentUserId(null));
+        userMapper.insert(agent);
+        AdminUserDO owner = randomAdminUserDO(o -> o.setAccountType("OWNER")
+                .setParentAgentUserId(agent.getId()));
+        userMapper.insert(owner);
+
+        assertServiceException(() -> userService.deleteUser(agent.getId()), USER_DELETE_HAS_DIRECT_OWNERS);
+
+        assertNotNull(userMapper.selectById(agent.getId()));
+        assertNotNull(userMapper.selectById(owner.getId()));
+        verifyNoInteractions(businessDeletionGuard);
     }
 
     @Test

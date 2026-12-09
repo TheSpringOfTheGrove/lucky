@@ -134,6 +134,42 @@ class LotteryPlayerFollowWorkerTest {
     }
 
     @Test
+    void disablesFollowWhenItsMemberWasDeleted() {
+        PlayerFollowExecutionDO task = new PlayerFollowExecutionDO();
+        task.setId("execution-deleted-member");
+        task.setUserId(7L);
+        task.setFollowId("follow-1");
+        task.setMemberId("member-1");
+        task.setPeriod("20261013002");
+        task.setStatus("SCHEDULED");
+        PlayerFollowDO follow = follow("follow-1");
+        LotteryConfigDO config = new LotteryConfigDO();
+        config.setBossMode(true);
+        IssueDO current = new IssueDO();
+        current.setPeriod(task.getPeriod());
+        current.setStatus("OPEN");
+        current.setOpenedAt(LocalDateTime.now());
+        IssueDO previous = new IssueDO();
+        previous.setPeriod("20261013001");
+        previous.setStatus("SETTLED");
+        previous.setOpenedAt(LocalDateTime.now().minusMinutes(5));
+        when(executionMapper.selectOne(any())).thenReturn(task);
+        when(followMapper.selectOne(any())).thenReturn(follow);
+        when(configMapper.selectOne(any())).thenReturn(config);
+        when(issueMapper.selectOne(any())).thenReturn(current, previous);
+        when(memberMapper.selectOne(any())).thenReturn(null);
+
+        worker.execute(task.getId(), task.getUserId());
+
+        assertThat(follow.getEnabled()).isFalse();
+        assertThat(follow.getStoppedAt()).isNotNull();
+        assertThat(task.getStatus()).isEqualTo("SKIPPED");
+        assertThat(task.getError()).isEqualTo("玩家已不可用");
+        verify(followMapper).updateById(follow);
+        verify(lotteryService, never()).placePlayerFollowBet(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void insufficientPlayerBalanceStopsAllRoomBindingsAndNotifiesOnce() {
         PlayerFollowExecutionDO task = new PlayerFollowExecutionDO();
         task.setId("execution-1");
