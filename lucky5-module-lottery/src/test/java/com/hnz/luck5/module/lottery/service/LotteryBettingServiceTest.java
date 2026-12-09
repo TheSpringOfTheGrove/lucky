@@ -783,6 +783,23 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsAllOddAndAllEvenFiltersInCombinedCommands() {
+        assertThat(service.parse("四定除全单除全双各1", odds))
+                .hasSize(8_750)
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .doesNotContain("1357", "0246")
+                .contains("0123", "6789");
+
+        String pools = "千347216980百234871690十234879160个072916834"
+                + "两数合468三数合01289含01327";
+        String first = pools + "除三兄弟除千十个合8各.2";
+        String second = pools + "除四兄弟除千百个合8除全单除全双各.2";
+        assertThat(service.parse(first, odds)).hasSize(3_928);
+        assertThat(service.parse(second, odds)).hasSize(4_040);
+        assertThat(service.parse(first + second, odds)).hasSize(7_968);
+    }
+
+    @Test
     void bareSiblingFilterMeansTwoSiblingsInCombinedCommand() {
         String prefix = "除2配2四定除千百十个合1两数合0246三数合56789";
         String suffix = "除三兄弟值范围7-29排除39除两对数各1";

@@ -103,11 +103,9 @@ const togglePosition = (items: QuickPickPosition[], position: QuickPickPosition)
 const toggleUnpositionedSum = (type: 'two' | 'three') => {
   if (type === 'two') {
     form.twoSumEnabled = !form.twoSumEnabled
-    if (form.twoSumEnabled) form.threeSumEnabled = false
     return
   }
   form.threeSumEnabled = !form.threeSumEnabled
-  if (form.threeSumEnabled) form.twoSumEnabled = false
 }
 
 const preview = async (expression: string, requestContent = `${expression}各1`) => {
@@ -265,10 +263,10 @@ watch(
         </div>
 
         <div v-if="form.positionAction" class="position-grid" :class="{ fifth: isFifth }">
-          <template v-for="position in positions" :key="position">
-            <label>{{ positionLabel(position) }}</label>
+          <label v-for="position in positions" :key="position" class="position-field">
+            <span>{{ positionLabel(position) }}</span>
             <input v-model="form.positions[position]" inputmode="numeric" maxlength="10" />
-          </template>
+          </label>
         </div>
 
         <div v-else-if="form.rotationAction" class="pool-grid">
@@ -321,7 +319,7 @@ watch(
       </template>
 
       <div class="rule-row unpositioned-sum">
-        <b>不定位胆分</b>
+        <b>不定位合分</b>
         <label
           ><input
             type="checkbox"
@@ -370,7 +368,6 @@ watch(
           >
             <input
               type="checkbox"
-              disabled
               :checked="form.multiplierPositions.includes(position)"
               :aria-label="`乘号${position}位`"
               @change="togglePosition(form.multiplierPositions, position)"
@@ -415,12 +412,7 @@ watch(
         />
       </div>
 
-      <div
-        v-for="pair in attributePairs"
-        :key="pair[0]"
-        class="rule-row attribute-row"
-        :class="{ 'attribute-row-fifth': isFifth }"
-      >
+      <div v-for="pair in attributePairs" :key="pair[0]" class="rule-row attribute-row">
         <label v-for="attribute in pair" :key="attribute">
           <QuickPickChoice v-model="form.attributes[attribute].action" />
           <b>（{{ attribute }}）</b>
@@ -530,8 +522,8 @@ watch(
 
 .quick-picker header {
   position: relative;
-  height: 64px;
-  padding: 12px 34px 0;
+  height: 50px;
+  padding: 5px 34px 0;
   color: #fff;
   text-align: center;
   background: #ff5426;
@@ -552,21 +544,22 @@ watch(
 
 .quick-picker header button {
   position: absolute;
-  top: 10px;
+  top: 8px;
   right: 20px;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  font-size: 19px;
-  line-height: 16px;
-  color: #fff;
+  font-size: 17px;
+  line-height: 14px;
+  color: #ffcf31;
   background: transparent;
-  border: 0;
+  border: 1px solid #ffcf31;
+  border-radius: 50%;
 }
 
 .play-tabs {
   display: grid;
-  margin: 56px 5px 0;
+  margin: 38px 5px 0;
   border-top: 1px solid #f6d3bc;
   border-left: 1px solid #f6d3bc;
   grid-template-columns: repeat(3, 1fr);
@@ -647,21 +640,28 @@ watch(
 .position-grid {
   display: grid;
   min-height: 70px;
-  grid-auto-rows: 35px;
-  grid-template-columns: 24px calc(50% - 24px) 24px calc(50% - 24px);
+  grid-template-columns: repeat(2, 114px);
+  place-content: center;
+}
+
+.position-field {
+  display: grid;
+  height: 35px;
+  grid-template-columns: 24px 90px;
   align-items: center;
 }
 
-.position-grid label {
-  padding-left: 9px;
-}
-
-.position-grid input {
-  width: 88px;
+.position-field input {
+  width: 90px;
 }
 
 .position-grid.fifth {
   min-height: 105px;
+  grid-template-columns: repeat(2, 50%);
+}
+
+.position-grid.fifth .position-field {
+  justify-self: center;
 }
 
 .current-action {
@@ -718,9 +718,10 @@ watch(
 }
 
 .fixed-tools {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 7px 14px;
+  flex-wrap: wrap;
 }
 
 .fixed-tools label {
@@ -730,10 +731,6 @@ watch(
 
 .fixed-tools label input:not([type='checkbox']) {
   width: 78px;
-}
-
-.multiplier-label {
-  grid-column: 2;
 }
 
 .position-choice {
@@ -758,13 +755,9 @@ watch(
 }
 
 .attribute-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.attribute-row-fifth {
-  grid-template-columns: 1fr;
-  row-gap: 7px;
+  display: flex;
+  gap: 7px 20px;
+  flex-wrap: wrap;
 }
 
 .attribute-row label {
@@ -784,10 +777,10 @@ watch(
 
 .quick-picker > textarea {
   display: block;
-  width: calc(100% - 4px);
+  width: min(440px, calc(100% - 16px));
   min-height: 48px;
   padding: 3px;
-  margin: 2px;
+  margin: 8px auto 2px;
   resize: vertical;
 }
 
@@ -818,6 +811,7 @@ watch(
   margin: -2px 8px 8px;
   font-size: 16px;
   color: #ff3b30;
+  text-align: center;
   overflow-wrap: anywhere;
 }
 
@@ -836,8 +830,8 @@ watch(
 
 .number-grid {
   display: grid;
-  height: 130px;
-  min-height: 130px;
+  height: 100px;
+  min-height: 100px;
   margin: 0 6px 8px;
   overflow-y: auto;
   border-top: 1px solid #f6d3bc;
@@ -856,7 +850,7 @@ watch(
 }
 
 .number-empty {
-  min-height: 128px;
+  min-height: 98px;
   border-right: 1px solid #f6d3bc;
   border-bottom: 1px solid #f6d3bc;
   grid-column: 1 / -1;
