@@ -93,6 +93,9 @@ public class LotteryPlayerFollowWorker {
                 new LambdaQueryWrapper<MemberDO>().eq(MemberDO::getId, task.getMemberId())
                         .eq(MemberDO::getUserId, userId).last("LIMIT 1 FOR UPDATE")));
         if (member == null || Boolean.TRUE.equals(member.getAutoProxy()) || "BOT".equals(member.getMemberType())) {
+            follow.setEnabled(false);
+            follow.setStoppedAt(LocalDateTime.now());
+            followMapper.updateById(follow);
             complete(task, "SKIPPED", null, "玩家已不可用");
             return;
         }

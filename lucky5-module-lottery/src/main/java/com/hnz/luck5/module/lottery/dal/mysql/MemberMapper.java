@@ -1,17 +1,42 @@
 package com.hnz.luck5.module.lottery.dal.mysql;
 
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.hnz.luck5.framework.mybatis.core.mapper.BaseMapperX;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
 @Mapper
 public interface MemberMapper extends BaseMapperX<MemberDO> {
+
+    /** Settlement must still be able to finish legacy orders whose member was logically deleted. */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("<script>SELECT * FROM lucky5_member WHERE tenant_id = #{tenantId} AND user_id = #{userId} " +
+            "AND id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach> " +
+            "FOR UPDATE</script>")
+    List<MemberDO> selectIncludingDeletedForUpdate(@Param("tenantId") Long tenantId,
+                                                    @Param("userId") Long userId,
+                                                    @Param("ids") Collection<String> ids);
+
+    @InterceptorIgnore(tenantLine = "true")
+    @Update("UPDATE lucky5_member SET balance = #{balance}, profit_loss = #{profitLoss}, version = #{nextVersion}, " +
+            "update_time = CURRENT_TIMESTAMP(6) WHERE tenant_id = #{tenantId} AND user_id = #{userId} " +
+            "AND id = #{id} AND version = #{version}")
+    int updateSettlementIncludingDeleted(@Param("tenantId") Long tenantId,
+                                         @Param("userId") Long userId,
+                                         @Param("id") String id,
+                                         @Param("version") Integer version,
+                                         @Param("nextVersion") Integer nextVersion,
+                                         @Param("balance") BigDecimal balance,
+                                         @Param("profitLoss") BigDecimal profitLoss);
 
     @Select("""
             SELECT m.id AS member_id,
