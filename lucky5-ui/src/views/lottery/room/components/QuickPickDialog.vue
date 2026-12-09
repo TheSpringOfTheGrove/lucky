@@ -65,6 +65,12 @@ const positionLabel = (position: QuickPickPosition) =>
 const total = computed(() =>
   Number((noteCount.value * Math.max(0, Number(amount.value || 0))).toFixed(2))
 )
+const prizeDisabled = computed(
+  () =>
+    Boolean(form.positionAction) &&
+    positions.value.filter((position) => /\d/.test(form.positions[position])).length >=
+      definition.value.count
+)
 
 const clearResult = () => {
   generated.value = ''
@@ -92,6 +98,16 @@ const togglePosition = (items: QuickPickPosition[], position: QuickPickPosition)
   const index = items.indexOf(position)
   if (index >= 0) items.splice(index, 1)
   else items.push(position)
+}
+
+const toggleUnpositionedSum = (type: 'two' | 'three') => {
+  if (type === 'two') {
+    form.twoSumEnabled = !form.twoSumEnabled
+    if (form.twoSumEnabled) form.threeSumEnabled = false
+    return
+  }
+  form.threeSumEnabled = !form.threeSumEnabled
+  if (form.threeSumEnabled) form.twoSumEnabled = false
 }
 
 const preview = async (expression: string, requestContent = `${expression}各1`) => {
@@ -251,13 +267,13 @@ watch(
         <div v-if="form.positionAction" class="position-grid" :class="{ fifth: isFifth }">
           <template v-for="position in positions" :key="position">
             <label>{{ positionLabel(position) }}</label>
-            <input v-model="form.positions[position]" inputmode="numeric" maxlength="20" />
+            <input v-model="form.positions[position]" inputmode="numeric" maxlength="10" />
           </template>
         </div>
 
         <div v-else-if="form.rotationAction" class="pool-grid">
           <template v-for="poolIndex in definition.count" :key="poolIndex">
-            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="20" />
+            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="10" />
             <span v-if="poolIndex < definition.count"
               >配<span v-if="poolIndex < definition.count - 1">，</span></span
             >
@@ -296,7 +312,7 @@ watch(
         </div>
         <div class="pool-grid">
           <template v-for="poolIndex in definition.count" :key="poolIndex">
-            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="20" />
+            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="10" />
             <span v-if="poolIndex < definition.count"
               >配<span v-if="poolIndex < definition.count - 1">，</span></span
             >
@@ -306,11 +322,26 @@ watch(
 
       <div class="rule-row unpositioned-sum">
         <b>不定位胆分</b>
-        <label><input v-model="form.twoSumEnabled" type="checkbox" />两数合</label>
-        <label v-if="showThreeSum"
-          ><input v-model="form.threeSumEnabled" type="checkbox" />三数合</label
+        <label
+          ><input
+            type="checkbox"
+            :checked="form.twoSumEnabled"
+            @change="toggleUnpositionedSum('two')"
+          />两数合</label
         >
-        <input v-model="form.unpositionedSum" inputmode="numeric" aria-label="不定位胆合分" />
+        <label v-if="showThreeSum"
+          ><input
+            type="checkbox"
+            :checked="form.threeSumEnabled"
+            @change="toggleUnpositionedSum('three')"
+          />三数合</label
+        >
+        <input
+          v-model="form.unpositionedSum"
+          inputmode="numeric"
+          maxlength="10"
+          aria-label="不定位胆合分"
+        />
       </div>
 
       <div v-if="activePlay === '四字定'" class="rule-row range-row">
@@ -320,9 +351,16 @@ watch(
       </div>
 
       <div v-if="isFixed" class="rule-row fixed-tools">
-        <label><b>全转</b><input v-model="form.allTurn" inputmode="numeric" /></label>
-        <label><b>上奖</b><input v-model="form.prize" inputmode="numeric" /></label>
-        <label><b>排除</b><input v-model="form.exclude" inputmode="numeric" /></label>
+        <label
+          ><b>全转</b><input v-model="form.allTurn" inputmode="numeric" maxlength="10"
+        /></label>
+        <label
+          ><b>上奖</b
+          ><input v-model="form.prize" inputmode="numeric" maxlength="10" :disabled="prizeDisabled"
+        /></label>
+        <label
+          ><b>排除</b><input v-model="form.exclude" inputmode="numeric" maxlength="10"
+        /></label>
         <label v-if="activePlay !== '四字定'" class="multiplier-label">
           <b>乘号位置</b>
           <span
@@ -332,6 +370,7 @@ watch(
           >
             <input
               type="checkbox"
+              disabled
               :checked="form.multiplierPositions.includes(position)"
               :aria-label="`乘号${position}位`"
               @change="togglePosition(form.multiplierPositions, position)"
@@ -343,9 +382,10 @@ watch(
       <div class="rule-row include-row">
         <QuickPickChoice v-model="form.includeAction" />
         <b>{{ definition.label }}含</b>
-        <input v-model="form.include" inputmode="numeric" />
+        <input v-model="form.include" inputmode="numeric" maxlength="10" />
         <label
-          ><b>{{ definition.label }}复式</b><input v-model="form.complex" inputmode="numeric"
+          ><b>{{ definition.label }}复式</b
+          ><input v-model="form.complex" inputmode="numeric" maxlength="10"
         /></label>
       </div>
 
@@ -371,7 +411,7 @@ watch(
           :key="index"
           v-model="form.opposites[index]"
           inputmode="numeric"
-          maxlength="4"
+          maxlength="2"
         />
       </div>
 
