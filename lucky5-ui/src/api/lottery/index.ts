@@ -168,6 +168,9 @@ export const clearAllMemberFlowsApi = (password: string) =>
 
 export const clearMemberApi = (id: string) => request.post({ url: `${base}/members/${id}/clear` })
 
+export const getMemberDeletionCheckApi = (id: string) =>
+  request.get<Record<string, any>>({ url: `${base}/members/${id}/deletion-check` })
+
 export const deleteMemberApi = (id: string) => request.delete({ url: `${base}/members/${id}` })
 
 export const saveDiscountsApi = (members: Record<string, any>[]) =>

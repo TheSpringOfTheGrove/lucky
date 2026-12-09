@@ -28,6 +28,7 @@ import com.hnz.luck5.module.system.dal.dataobject.user.AdminUserDO;
 import com.hnz.luck5.module.system.dal.mysql.dept.UserPostMapper;
 import com.hnz.luck5.module.system.dal.mysql.user.AdminUserMapper;
 import com.hnz.luck5.module.system.mq.producer.user.AdminUserProducer;
+import com.hnz.luck5.module.system.service.deletion.BusinessDeletionGuard;
 import com.hnz.luck5.module.system.service.dept.DeptService;
 import com.hnz.luck5.module.system.service.dept.PostService;
 import com.hnz.luck5.module.system.service.oauth2.OAuth2TokenService;
@@ -44,6 +45,7 @@ import com.mzt.logapi.starter.annotation.LogRecord;
 import jakarta.annotation.Resource;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -99,6 +101,9 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Resource
     private AdminUserProducer adminUserProducer;
+
+    @Autowired(required = false)
+    private List<BusinessDeletionGuard> businessDeletionGuards = List.of();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -330,6 +335,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     public void deleteUser(Long id) {
         // 1. 校验用户存在
         AdminUserDO user = validateUserExists(id);
+        validateUserBusinessDeletion(user);
 
         // 2.1 删除用户
         userMapper.deleteById(id);
@@ -345,14 +351,28 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteUserList(List<Long> ids) {
-        // 1. 批量删除用户
+        // 1. 所有账号先完成校验，避免批量删除只删掉一部分业务主体
+        List<AdminUserDO> users = ids.stream().map(this::validateUserExists).toList();
+        users.forEach(this::validateUserBusinessDeletion);
+
+        // 2. 批量删除用户
         userMapper.deleteByIds(ids);
 
-        // 2. 批量删除用户关联数据
+        // 3. 批量删除用户关联数据
         ids.forEach(id -> {
             permissionService.processUserDeleted(id);
             userPostMapper.deleteByUserId(id);
         });
+    }
+
+    private void validateUserBusinessDeletion(AdminUserDO user) {
+        // Also protects legacy agents whose account_type was not backfilled but whose owners still reference them.
+        if (userMapper.selectCount(AdminUserDO::getParentAgentUserId, user.getId()) > 0) {
+            throw exception(USER_DELETE_HAS_DIRECT_OWNERS);
+        }
+        for (BusinessDeletionGuard guard : businessDeletionGuards) {
+            guard.beforeDeleteUser(user.getTenantId(), user.getId());
+        }
     }
 
     @Override

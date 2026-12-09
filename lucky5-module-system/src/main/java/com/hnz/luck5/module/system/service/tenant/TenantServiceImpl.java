@@ -3,6 +3,7 @@ package com.hnz.luck5.module.system.service.tenant;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.ObjectUtil;
+import com.baomidou.dynamic.datasource.annotation.DSTransactional;
 import com.hnz.luck5.framework.common.enums.CommonStatusEnum;
 import com.hnz.luck5.framework.common.pojo.PageResult;
 import com.hnz.luck5.framework.common.util.collection.CollectionUtils;
@@ -23,13 +24,13 @@ import com.hnz.luck5.module.system.dal.dataobject.tenant.TenantPackageDO;
 import com.hnz.luck5.module.system.dal.mysql.tenant.TenantMapper;
 import com.hnz.luck5.module.system.enums.permission.RoleCodeEnum;
 import com.hnz.luck5.module.system.enums.permission.RoleTypeEnum;
+import com.hnz.luck5.module.system.service.deletion.BusinessDeletionGuard;
 import com.hnz.luck5.module.system.service.permission.MenuService;
 import com.hnz.luck5.module.system.service.permission.PermissionService;
 import com.hnz.luck5.module.system.service.permission.RoleService;
 import com.hnz.luck5.module.system.service.tenant.handler.TenantInfoHandler;
 import com.hnz.luck5.module.system.service.tenant.handler.TenantMenuHandler;
 import com.hnz.luck5.module.system.service.user.AdminUserService;
-import com.baomidou.dynamic.datasource.annotation.DSTransactional;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,6 +74,9 @@ public class TenantServiceImpl implements TenantService {
     private MenuService menuService;
     @Resource
     private PermissionService permissionService;
+
+    @Autowired(required = false)
+    private List<BusinessDeletionGuard> businessDeletionGuards = List.of();
 
     @Override
     public List<Long> getTenantIdList() {
@@ -218,6 +222,7 @@ public class TenantServiceImpl implements TenantService {
     public void deleteTenant(Long id) {
         // 校验存在
         validateUpdateTenant(id);
+        businessDeletionGuards.forEach(guard -> guard.beforeDeleteTenant(id));
         // 删除
         tenantMapper.deleteById(id);
     }
@@ -226,6 +231,7 @@ public class TenantServiceImpl implements TenantService {
     public void deleteTenantList(List<Long> ids) {
         // 1. 校验存在
         ids.forEach(this::validateUpdateTenant);
+        ids.forEach(id -> businessDeletionGuards.forEach(guard -> guard.beforeDeleteTenant(id)));
 
         // 2. 批量删除
         tenantMapper.deleteByIds(ids);

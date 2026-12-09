@@ -81,6 +81,8 @@ public interface LotteryService {
 
     void clearMember(String id);
 
+    Map<String, Object> getMemberDeletionCheck(String id);
+
     void deleteMember(String id);
 
     void saveDiscounts(LotteryReqVO.Discounts reqVO);
