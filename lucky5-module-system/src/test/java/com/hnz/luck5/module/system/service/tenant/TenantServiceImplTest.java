@@ -17,6 +17,7 @@ import com.hnz.luck5.module.system.enums.permission.RoleTypeEnum;
 import com.hnz.luck5.module.system.service.permission.MenuService;
 import com.hnz.luck5.module.system.service.permission.PermissionService;
 import com.hnz.luck5.module.system.service.permission.RoleService;
+import com.hnz.luck5.module.system.service.deletion.BusinessDeletionGuard;
 import com.hnz.luck5.module.system.service.tenant.handler.TenantInfoHandler;
 import com.hnz.luck5.module.system.service.tenant.handler.TenantMenuHandler;
 import com.hnz.luck5.module.system.service.user.AdminUserService;
@@ -73,6 +74,8 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
     private MenuService menuService;
     @MockitoBean
     private PermissionService permissionService;
+    @MockitoBean
+    private BusinessDeletionGuard businessDeletionGuard;
 
     @BeforeEach
     public void setUp() {
@@ -246,6 +249,7 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
         tenantService.deleteTenant(id);
         // 校验数据不存在了
         assertNull(tenantMapper.selectById(id));
+        verify(businessDeletionGuard).beforeDeleteTenant(id);
     }
 
     @Test

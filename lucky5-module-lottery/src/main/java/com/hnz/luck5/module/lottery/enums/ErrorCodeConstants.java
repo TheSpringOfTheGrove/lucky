@@ -52,4 +52,7 @@ public interface ErrorCodeConstants {
     ErrorCode ROOM_CANCEL_NO_RECORD = new ErrorCode(2_001_000_039, "没有记录");
     ErrorCode BOSS_ROOM_LOGIN_REQUIRED = new ErrorCode(2_001_000_040,
             "请先配置会员网址和账号密码，并确认登录成功后再开启老板模式");
+    ErrorCode MEMBER_DELETE_BLOCKED = new ErrorCode(2_001_000_041, "会员暂不能删除：{}");
+    ErrorCode MEMBER_FLOW_CLEAR_BLOCKED = new ErrorCode(2_001_000_042, "会员流水暂不能清理：{}");
+    ErrorCode LOTTERY_OWNER_DELETE_BLOCKED = new ErrorCode(2_001_000_043, "账号暂不能删除：{}");
 }
