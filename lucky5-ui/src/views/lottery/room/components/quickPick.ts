@@ -114,21 +114,19 @@ const hasFilters = (form: QuickPickForm) =>
   uniqueDigits(form.prize) ||
   uniqueDigits(form.exclude) ||
   uniqueDigits(form.include) ||
+  uniqueDigits(form.complex) ||
   Object.values(form.repeats).some(Boolean) ||
   Object.values(form.brothers).some(Boolean) ||
-  (form.oppositeAction && form.opposites.some((item) => rawDigits(item))) ||
+  Boolean(form.oppositeAction) ||
   Object.values(form.attributes).some((item) => item.action && item.positions.length) ||
   form.multiplierPositions.length > 0 ||
   (form.rangeMin && form.rangeMax)
 
 const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
-  const complex = uniqueDigits(form.complex)
   const allTurn = rawDigits(form.allTurn)
 
   if (definition.kind === 'current') {
     const pools = form.pools.slice(0, definition.count).map(uniqueDigits)
-    if (complex && pools.some(Boolean)) throw new Error('配数和复式不能同时填写')
-    if (complex) return `${definition.command}复式${complex}`
     if (pools.some(Boolean)) {
       if (pools.some((item) => !item))
         throw new Error(`${definition.label}需要填写 ${definition.count} 组配数`)
@@ -143,9 +141,6 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
     .map((position) => ({ position, digits: uniqueDigits(form.positions[position]) }))
     .filter((item) => item.digits)
   const pools = form.pools.slice(0, definition.count).map(uniqueDigits)
-  if (complex && (groups.length || pools.some(Boolean) || allTurn))
-    throw new Error('定位、配数全转、全转和复式只能选择一种生成方式')
-  if (complex) return `${definition.command}复式${complex}`
   if (form.rotationAction) {
     if (pools.some((item) => !item))
       throw new Error(`${definition.label}配数全转需要填写 ${definition.count} 组配数`)
@@ -171,27 +166,18 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
 
 const buildAttributeFilters = (definition: QuickPickDefinition, form: QuickPickForm) => {
   const positions = quickPickPositions(definition)
-  const claimed = new Map<QuickPickPosition, string>()
   const filters: string[] = []
   for (const action of ['取', '除'] as const) {
-    const pattern = Array.from({ length: definition.positionCount }, () => 'X')
-    let used = false
     for (const attribute of ['单', '双', '大', '小'] as const) {
       const rule = form.attributes[attribute]
       if (rule.action !== action) continue
+      const pattern = Array.from({ length: definition.positionCount }, () => '+')
       for (const position of rule.positions) {
-        const previous = claimed.get(position)
-        if (previous && previous !== attribute)
-          throw new Error(`${position}位不能同时选择${previous}和${attribute}`)
-        claimed.set(position, attribute)
         const index = positions.indexOf(position)
-        if (index >= 0) {
-          pattern[index] = attribute
-          used = true
-        }
+        if (index >= 0) pattern[index] = attribute
       }
+      if (rule.positions.length) filters.push(`${action}${pattern.join('')}`)
     }
-    if (used) filters.push(`${action}${pattern.join('')}`)
   }
   return filters.join('')
 }
@@ -239,10 +225,14 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
     if (form.twoSumEnabled) value += `两数合${digits}`
     if (form.threeSumEnabled) value += `三数合${digits}`
   }
-  if (form.prize) value += `上奖${uniqueDigits(form.prize)}`
+  if (form.prize) value += `上奖${rawDigits(form.prize)}`
   if (form.exclude) value += `排除${uniqueDigits(form.exclude)}`
   if (form.include) {
     value += `${form.includeAction === '除' ? '除' : ''}含${uniqueDigits(form.include)}`
+  }
+  if (form.complex) {
+    const complex = uniqueDigits(form.complex)
+    value += `${form.includeAction === '除' ? `除${definition.command}` : ''}复式${complex}`
   }
   if (definition.label === '四字定' && form.rangeMin && form.rangeMax) {
     value += `取值${Number(form.rangeMin)}值${Number(form.rangeMax)}`
@@ -256,10 +246,16 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
     if (action) value += `${action}${option}`
   }
   if (form.oppositeAction) {
-    for (const item of form.opposites) {
-      const digits = rawDigits(item)
-      if (digits.length === 1) throw new Error('每组对数至少填写两位数字')
-      if (digits) value += `${form.oppositeAction}对数${digits}`
+    const groups = form.opposites.map(rawDigits).filter(Boolean)
+    if (!groups.length) {
+      value += `${form.oppositeAction}对数`
+    } else {
+      for (const digits of groups) {
+        if (digits.length !== 2 || digits[0] === digits[1]) {
+          throw new Error('每组对数必须填写两个不同数字')
+        }
+        value += `${form.oppositeAction}对数${digits}`
+      }
     }
   }
   value += buildAttributeFilters(definition, form)
