@@ -102,31 +102,37 @@ public class Wa55MarketOrderClient {
         List<AcceptedBatch> acceptedBatches = new ArrayList<>();
         List<BetGroup> groups = groupRequests(expectedPeriod, requests);
         for (BetGroup group : groups) {
-            JsonNode payload;
-            try {
-                payload = submitGroup(session, expectedPeriod, group);
-            } catch (MarketProtocolException ex) {
-                throw new MarketProtocolException("盘口提交结果不确定（批次 " + group.guid() + "）："
-                        + ex.getMessage(), false, confirmations, true, ex);
-            }
-            // Log every returned write receipt, including /Member/Bet single-item responses. Only allowlisted
-            // numeric fields and identifier-presence flags are retained; never log credentials, bet text or IDs.
-            LOGGER.info("Lucky5 market submit receipt: batchGuid={}, itemCount={}, expectedMoney={}, response={}",
-                    group.guid(), group.requests().size(), group.totalAmount(), submitReceiptForLog(payload));
-            try {
-                assertSuccess(payload, "盘口拒绝下注");
-            } catch (MarketSessionExpiredException ex) {
-                invalidateSession(credentials, session);
-                throw new MarketProtocolException("盘口提交结果不确定（批次 " + group.guid() + "）："
-                        + ex.getMessage(), false, confirmations, true, ex);
-            } catch (MarketProtocolException ex) {
-                if (confirmations.isEmpty() && acceptedBatches.isEmpty()) throw ex;
-                if (!acceptedBatches.isEmpty()) {
-                    throw new MarketProtocolException("盘口已有批次明确受理，后续批次结果异常："
+            JsonNode payload = null;
+            boolean sessionRefreshed = false;
+            while (payload == null) {
+                try {
+                    payload = submitGroup(session, expectedPeriod, group);
+                } catch (MarketProtocolException ex) {
+                    throw new MarketProtocolException("盘口提交结果不确定（批次 " + group.guid() + "）："
                             + ex.getMessage(), false, confirmations, true, ex);
                 }
-                throw new MarketProtocolException("盘口只受理了部分注单：" + ex.getMessage(), false,
-                        confirmations, false, ex);
+                // Log every returned write receipt, including /Member/Bet single-item responses. Only allowlisted
+                // numeric fields and identifier-presence flags are retained; never log credentials, bet text or IDs.
+                LOGGER.info("Lucky5 market submit receipt: batchGuid={}, itemCount={}, expectedMoney={}, response={}",
+                        group.guid(), group.requests().size(), group.totalAmount(), submitReceiptForLog(payload));
+                try {
+                    assertSuccess(payload, "盘口拒绝下注");
+                } catch (MarketSessionExpiredException ex) {
+                    if (!sessionRefreshed) {
+                        LOGGER.warn("Lucky5 market submit session expired; refreshing once before safe retry");
+                        try {
+                            session = refreshSession(credentials, session);
+                        } catch (MarketProtocolException refreshFailure) {
+                            throw submissionRejected(refreshFailure, confirmations, acceptedBatches);
+                        }
+                        sessionRefreshed = true;
+                        payload = null;
+                        continue;
+                    }
+                    throw submissionRejected(ex, confirmations, acceptedBatches);
+                } catch (MarketProtocolException ex) {
+                    throw submissionRejected(ex, confirmations, acceptedBatches);
+                }
             }
             JsonNode data = first(payload, "Data", "data");
             BigDecimal accepted = decimal(first(data, "FinalMoney", "final_money", "Money", "money",
@@ -183,6 +189,18 @@ public class Wa55MarketOrderClient {
         // The room receipt uses the local ledger balance. Avoid a separate external balance HTTP round-trip here;
         // a successful write already schedules the normal read-only balance refresh.
         return new SubmissionBatch(List.copyOf(confirmations), List.copyOf(acceptedBatches), null);
+    }
+
+    private MarketProtocolException submissionRejected(MarketProtocolException error,
+                                                        List<BetConfirmation> confirmations,
+                                                        List<AcceptedBatch> acceptedBatches) {
+        if (confirmations.isEmpty() && acceptedBatches.isEmpty()) return error;
+        if (!acceptedBatches.isEmpty()) {
+            return new MarketProtocolException("盘口已有批次明确受理，后续批次结果异常："
+                    + error.getMessage(), false, confirmations, true, error);
+        }
+        return new MarketProtocolException("盘口只受理了部分注单：" + error.getMessage(), false,
+                confirmations, false, error);
     }
 
     /** Reads balance with the same owner cookie session used by BatchBet. */
@@ -663,19 +681,30 @@ public class Wa55MarketOrderClient {
         }
         String ids = distinctRequests.stream().map(item -> item.marketBetId() + "|" + item.betCount())
                 .collect(java.util.stream.Collectors.joining(","));
-        JsonNode payload;
-        long requestStartedAt = System.nanoTime();
-        try {
-            payload = postForm(session, "/Member/CancelMemberBet", Map.of(
-                    "ids", ids, "period_no", expectedPeriod));
-        } catch (MarketProtocolException ex) {
-            throw new MarketProtocolException("盘口退码结果不确定：" + ex.getMessage(), false, List.of(),
-                    true, ex);
-        } finally {
-            LOGGER.info("Lucky5 market cancel request timing: references={} requestMs={}", distinctRequests.size(),
-                    (System.nanoTime() - requestStartedAt) / 1_000_000);
+        JsonNode payload = null;
+        boolean sessionRefreshed = false;
+        while (payload == null) {
+            long requestStartedAt = System.nanoTime();
+            try {
+                payload = postForm(session, "/Member/CancelMemberBet", Map.of(
+                        "ids", ids, "period_no", expectedPeriod));
+            } catch (MarketProtocolException ex) {
+                throw new MarketProtocolException("盘口退码结果不确定：" + ex.getMessage(), false, List.of(),
+                        true, ex);
+            } finally {
+                LOGGER.info("Lucky5 market cancel request timing: references={} requestMs={}",
+                        distinctRequests.size(), (System.nanoTime() - requestStartedAt) / 1_000_000);
+            }
+            try {
+                assertSuccess(payload, "盘口拒绝退码");
+            } catch (MarketSessionExpiredException ex) {
+                if (sessionRefreshed) throw ex;
+                LOGGER.warn("Lucky5 market cancel session expired; refreshing once before safe retry");
+                session = refreshSession(credentials, session);
+                sessionRefreshed = true;
+                payload = null;
+            }
         }
-        assertSuccess(payload, "盘口拒绝退码");
         return new CancelResult(true, text(first(payload, "Data", "data")));
     }
 
@@ -773,6 +802,22 @@ public class Wa55MarketOrderClient {
             Session created = connectFresh(credentials);
             sessionCache.put(cacheKey, created);
             return created;
+        }
+    }
+
+    /**
+     * Replaces only the session that produced an explicit authentication rejection. If another thread already
+     * refreshed the same account, reuse its newer session instead of logging in again or deleting it.
+     */
+    private Session refreshSession(Credentials credentials, Session rejectedSession) {
+        String cacheKey = sessionCacheKey(credentials);
+        synchronized (sessionCache) {
+            Session current = sessionCache.get(cacheKey);
+            if (current != null && current != rejectedSession) return current;
+            sessionCache.remove(cacheKey, rejectedSession);
+            Session refreshed = connectFresh(credentials);
+            sessionCache.put(cacheKey, refreshed);
+            return refreshed;
         }
     }
 
