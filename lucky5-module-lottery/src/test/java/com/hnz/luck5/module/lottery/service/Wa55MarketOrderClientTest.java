@@ -33,6 +33,7 @@ class Wa55MarketOrderClientTest {
     private final AtomicInteger loginCalls = new AtomicInteger();
     private final AtomicInteger memberPrintCalls = new AtomicInteger();
     private final AtomicInteger betCalls = new AtomicInteger();
+    private final AtomicInteger cancelCalls = new AtomicInteger();
     private final AtomicInteger detailCalls = new AtomicInteger();
     private final AtomicInteger serialLookupCalls = new AtomicInteger();
     private final List<Map<String, String>> betForms = new ArrayList<>();
@@ -52,7 +53,8 @@ class Wa55MarketOrderClientTest {
     private boolean serialLookupWrongSelection;
     private boolean serialLookupWrongBetCount;
     private boolean memberPrintSessionExpiredOnce;
-    private boolean batchSessionExpired;
+    private int writeSessionExpiredResponses;
+    private int cancelSessionExpiredResponses;
     private boolean includeSummaryRow;
     private int detailVisibleAfterCall;
     private int detailPageSize = Integer.MAX_VALUE;
@@ -372,20 +374,71 @@ class Wa55MarketOrderClientTest {
     }
 
     @Test
-    void neverRetriesWhenBatchWriteResponseSaysSessionExpired() {
-        batchSessionExpired = true;
+    void refreshesSessionAndRetriesBatchOnceAfterExplicitSessionExpiry() {
+        writeSessionExpiredResponses = 1;
+        batchResponseWithIds = true;
+        Wa55MarketOrderClient client = client(true);
+
+        Wa55MarketOrderClient.SubmissionBatch result = client.submit(credentials(), issuePeriod, List.of(
+                request("route-1", "四定位", "5874", "1", "guid-1", false),
+                request("route-2", "四定位", "8888", "1", "guid-2", false)));
+
+        assertThat(result.confirmations()).hasSize(2);
+        assertThat(loginCalls).hasValue(2);
+        assertThat(betCalls).hasValue(2);
+        assertThat(detailCalls).hasValue(0);
+
+        client.submit(credentials(), issuePeriod, List.of(
+                request("route-3", "四定位", "1234", "1", "guid-3", false)));
+        assertThat(loginCalls).hasValue(2);
+    }
+
+    @Test
+    void stopsAfterOneSessionRefreshWhenBatchSessionStillExpired() {
+        writeSessionExpiredResponses = 2;
         Wa55MarketOrderClient client = client(true);
 
         assertThatThrownBy(() -> client.submit(credentials(), issuePeriod, List.of(
                 request("route-1", "四定位", "5874", "1", "guid-1", false),
                 request("route-2", "四定位", "8888", "1", "guid-2", false))))
                 .isInstanceOfSatisfying(Wa55MarketOrderClient.MarketProtocolException.class, ex -> {
-                    assertThat(ex.submissionUncertain()).isTrue();
+                    assertThat(ex.submissionUncertain()).isFalse();
+                    assertThat(ex.retryable()).isTrue();
                     assertThat(ex.confirmations()).isEmpty();
                 });
-        assertThat(loginCalls).hasValue(1);
-        assertThat(betCalls).hasValue(1);
+        assertThat(loginCalls).hasValue(2);
+        assertThat(betCalls).hasValue(2);
         assertThat(detailCalls).hasValue(0);
+    }
+
+    @Test
+    void refreshesSessionAndRetriesCancelOnceAfterExplicitSessionExpiry() {
+        cancelSessionExpiredResponses = 1;
+        Wa55MarketOrderClient client = client(true);
+
+        Wa55MarketOrderClient.CancelResult result = client.cancel(credentials(), issuePeriod,
+                List.of(new Wa55MarketOrderClient.CancelRequest("BET-OLD", 2)));
+
+        assertThat(result.success()).isTrue();
+        assertThat(loginCalls).hasValue(2);
+        assertThat(cancelCalls).hasValue(2);
+        assertThat(cancelForm).containsEntry("period_no", issuePeriod)
+                .containsEntry("ids", "BET-OLD|2");
+    }
+
+    @Test
+    void stopsAfterOneSessionRefreshWhenCancelSessionStillExpired() {
+        cancelSessionExpiredResponses = 2;
+        Wa55MarketOrderClient client = client(true);
+
+        assertThatThrownBy(() -> client.cancel(credentials(), issuePeriod,
+                List.of(new Wa55MarketOrderClient.CancelRequest("BET-OLD", 2))))
+                .isInstanceOfSatisfying(Wa55MarketOrderClient.MarketProtocolException.class, ex -> {
+                    assertThat(ex.submissionUncertain()).isFalse();
+                    assertThat(ex.retryable()).isTrue();
+                });
+        assertThat(loginCalls).hasValue(2);
+        assertThat(cancelCalls).hasValue(2);
     }
 
     @Test
@@ -761,7 +814,12 @@ class Wa55MarketOrderClientTest {
             case "/Member/Bet" -> handleBet(exchange);
             case "/Member/BatchBet" -> handleBatchBet(exchange);
             case "/Member/CancelMemberBet" -> {
+                int call = cancelCalls.incrementAndGet();
                 cancelForm = form(exchange);
+                if (call <= cancelSessionExpiredResponses) {
+                    json(exchange, "{\"Status\":0,\"Data\":\"您的帐号已在别处登录。\"}");
+                    return;
+                }
                 json(exchange, "{\"Status\":1,\"Data\":\"退码成功\"}");
             }
             default -> {
@@ -785,6 +843,10 @@ class Wa55MarketOrderClientTest {
         int call = betCalls.incrementAndGet();
         Map<String, String> form = form(exchange);
         betForms.add(form);
+        if (call <= writeSessionExpiredResponses) {
+            json(exchange, "{\"Status\":0,\"Data\":\"您的帐号已在别处登录。\"}");
+            return;
+        }
         if (call == rejectAtCall) {
             json(exchange, "{\"Status\":0,\"Data\":\"余额不足\"}");
             return;
@@ -812,7 +874,7 @@ class Wa55MarketOrderClientTest {
         int call = betCalls.incrementAndGet();
         Map<String, String> form = form(exchange);
         betForms.add(form);
-        if (batchSessionExpired) {
+        if (call <= writeSessionExpiredResponses) {
             json(exchange, "{\"Status\":0,\"Data\":\"您的帐号已在别处登录。\"}");
             return;
         }
