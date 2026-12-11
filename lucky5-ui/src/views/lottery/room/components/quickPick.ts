@@ -3,6 +3,7 @@ export const QUICK_PICK_POSITIONS = ['千', '百', '十', '个', '五'] as const
 export type QuickPickPosition = (typeof QUICK_PICK_POSITIONS)[number]
 export type QuickPickChoice = '' | '取' | '除'
 export type QuickPickKind = 'fixed' | 'current' | 'fifth'
+export type QuickPickUnpositionedSum = '' | 'two' | 'three'
 
 export interface QuickPickDefinition {
   label: string
@@ -29,8 +30,7 @@ export interface QuickPickForm {
   rotationAction: QuickPickChoice
   sumAction: QuickPickChoice
   sumRules: QuickPickSumRule[]
-  twoSumEnabled: boolean
-  threeSumEnabled: boolean
+  unpositionedSumType: QuickPickUnpositionedSum
   unpositionedSum: string
   allTurn: string
   prize: string
@@ -65,8 +65,7 @@ export const createQuickPickForm = (definition: QuickPickDefinition): QuickPickF
   rotationAction: definition.kind === 'current' ? '取' : '',
   sumAction: '取',
   sumRules: Array.from({ length: 4 }, () => ({ positions: [], digits: '' })),
-  twoSumEnabled: false,
-  threeSumEnabled: false,
+  unpositionedSumType: '',
   unpositionedSum: '',
   allTurn: '',
   prize: '',
@@ -110,7 +109,7 @@ const rawDigits = (value: string) => value.replace(/\D/g, '')
 
 const hasFilters = (form: QuickPickForm) =>
   form.sumRules.some((item) => item.positions.length >= 2 && uniqueDigits(item.digits)) ||
-  ((form.twoSumEnabled || form.threeSumEnabled) && uniqueDigits(form.unpositionedSum)) ||
+  (Boolean(form.unpositionedSumType) && uniqueDigits(form.unpositionedSum)) ||
   uniqueDigits(form.prize) ||
   uniqueDigits(form.exclude) ||
   uniqueDigits(form.include) ||
@@ -219,11 +218,13 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
     if (!digits || selected.length < 2) throw new Error('合分必须选择至少两个位置并填写合数')
     value += `${form.sumAction || '取'}${selected.join('')}合${digits}`
   }
-  if (form.twoSumEnabled || form.threeSumEnabled) {
+  if (form.unpositionedSumType) {
     const digits = uniqueDigits(form.unpositionedSum)
     if (!digits) throw new Error('请填写不定位胆合分')
-    if (form.twoSumEnabled) value += `两数合${digits}`
-    if (form.threeSumEnabled) value += `三数合${digits}`
+    if (form.unpositionedSumType === 'three' && definition.count < 3) {
+      throw new Error('当前玩法不支持三数合')
+    }
+    value += `${form.unpositionedSumType === 'three' ? '三数合' : '两数合'}${digits}`
   }
   if (form.prize) value += `上奖${rawDigits(form.prize)}`
   if (form.exclude) value += `排除${uniqueDigits(form.exclude)}`

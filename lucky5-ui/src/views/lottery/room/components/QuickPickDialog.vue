@@ -11,7 +11,8 @@ import {
   quickPickPositions,
   quickPickRepeatOptions,
   type QuickPickChoice as Choice,
-  type QuickPickPosition
+  type QuickPickPosition,
+  type QuickPickUnpositionedSum
 } from './quickPick'
 
 const props = defineProps<{
@@ -94,18 +95,16 @@ const setBaseChoice = (field: 'positionAction' | 'rotationAction', value: Choice
   else form.positionAction = ''
 }
 
+const toggleUnpositionedSumType = (
+  value: Exclude<QuickPickUnpositionedSum, ''>
+) => {
+  form.unpositionedSumType = form.unpositionedSumType === value ? '' : value
+}
+
 const togglePosition = (items: QuickPickPosition[], position: QuickPickPosition) => {
   const index = items.indexOf(position)
   if (index >= 0) items.splice(index, 1)
   else items.push(position)
-}
-
-const toggleUnpositionedSum = (type: 'two' | 'three') => {
-  if (type === 'two') {
-    form.twoSumEnabled = !form.twoSumEnabled
-    return
-  }
-  form.threeSumEnabled = !form.threeSumEnabled
 }
 
 const preview = async (expression: string, requestContent = `${expression}各1`) => {
@@ -323,15 +322,15 @@ watch(
         <label
           ><input
             type="checkbox"
-            :checked="form.twoSumEnabled"
-            @change="toggleUnpositionedSum('two')"
+            :checked="form.unpositionedSumType === 'two'"
+            @change="toggleUnpositionedSumType('two')"
           />两数合</label
         >
         <label v-if="showThreeSum"
           ><input
             type="checkbox"
-            :checked="form.threeSumEnabled"
-            @change="toggleUnpositionedSum('three')"
+            :checked="form.unpositionedSumType === 'three'"
+            @change="toggleUnpositionedSumType('three')"
           />三数合</label
         >
         <input
@@ -508,12 +507,19 @@ watch(
   -webkit-text-fill-color: #777 !important;
 }
 
-.quick-picker input:not([type='checkbox']) {
+.quick-picker input:not([type='checkbox'], [type='radio']) {
   height: 20px;
   min-width: 0;
 }
 
 .quick-picker input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #168eea;
+}
+
+.quick-picker input[type='radio'] {
   width: 14px;
   height: 14px;
   margin: 0;
@@ -705,11 +711,11 @@ watch(
 }
 
 .sum-rule .sum-value {
-  width: 70px;
+  width: 96px;
   margin-left: 6px;
 }
 
-.unpositioned-sum input:not([type='checkbox']) {
+.unpositioned-sum input:not([type='checkbox'], [type='radio']) {
   width: 88px;
 }
 
