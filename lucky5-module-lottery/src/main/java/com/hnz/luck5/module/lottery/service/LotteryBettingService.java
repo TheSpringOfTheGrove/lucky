@@ -637,7 +637,7 @@ public class LotteryBettingService {
                 Pattern.compile("^三数合[0-9]+"),
                 Pattern.compile("^(?:取|除)?含[0-9]+"),
                 Pattern.compile("^排除[0-9]+"),
-                Pattern.compile("^(?:取|除)?(?:值[0-9]+值[0-9]+|值范围[0-9]+-[0-9]+)"),
+                Pattern.compile("^(?:取|除)?(?:值[0-9]+值[0-9]+|值范围[0-9]+-[0-9]+|值[0-9]+)"),
                 Pattern.compile("^(取|除)(?:两|二)对数"),
                 Pattern.compile("^(取|除)对数[0-9]*"),
                 // Match repeat/sibling rules before positional attribute strings. Otherwise
@@ -1222,13 +1222,16 @@ public class LotteryBettingService {
             result.removeIf(value -> allowed.contains(value) != take);
         }
 
-        Matcher range = Pattern.compile("(取|除)?值(\\d+)值(\\d+)|(取|除)?值范围(\\d+)-(\\d+)")
+        Matcher range = Pattern.compile(
+                "(取|除)?值(\\d+)值(\\d+)|(取|除)?值范围(\\d+)-(\\d+)|(取|除)?值(\\d+)")
                 .matcher(expression);
         while (range.find()) {
             boolean legacyRange = range.group(2) != null;
-            String action = legacyRange ? range.group(1) : range.group(4);
-            int first = Integer.parseInt(range.group(legacyRange ? 2 : 5));
-            int second = Integer.parseInt(range.group(legacyRange ? 3 : 6));
+            boolean namedRange = range.group(5) != null;
+            String action = legacyRange ? range.group(1) : namedRange ? range.group(4) : range.group(7);
+            int first = Integer.parseInt(range.group(legacyRange ? 2 : namedRange ? 5 : 8));
+            int second = legacyRange || namedRange
+                    ? Integer.parseInt(range.group(legacyRange ? 3 : 6)) : first;
             boolean take = !"除".equals(action);
             int min = Math.min(first, second);
             int max = Math.max(first, second);
