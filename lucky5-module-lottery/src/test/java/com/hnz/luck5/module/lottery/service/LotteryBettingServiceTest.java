@@ -783,6 +783,26 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsSingleExactValueAndMatchesReferenceCompoundCount() {
+        assertThat(service.parse("四定取值14各1", odds))
+                .containsExactlyElementsOf(service.parse("四定取值14值14各1", odds));
+        assertThat(service.parse("四定除值14各1", odds))
+                .containsExactlyElementsOf(service.parse("四定除值14值14各1", odds));
+
+        String prefix = "百786590234个214653879四定取千百十个合075368429百十个合164230879"
+                + "千百合234658197取两兄弟三数合236498两数合";
+        String suffix = "含02639除两双重四重除值14各0.1";
+        List<String> commands = List.of("1", "4", "5", "2", "3").stream()
+                .map(value -> prefix + value + suffix)
+                .toList();
+        List<Integer> counts = commands.stream().map(value -> service.parse(value, odds).size()).toList();
+
+        assertThat(counts).containsExactly(2_099, 1_708, 2_061, 1_689, 2_121);
+        assertThat(counts.stream().mapToInt(Integer::intValue).sum()).isEqualTo(9_678);
+        assertThat(service.parse(String.join("", commands), odds)).hasSize(9_678);
+    }
+
+    @Test
     void supportsAllOddAndAllEvenFiltersInCombinedCommands() {
         assertThat(service.parse("四定除全单除全双各1", odds))
                 .hasSize(8_750)
