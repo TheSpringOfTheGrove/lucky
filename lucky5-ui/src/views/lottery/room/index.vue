@@ -1423,7 +1423,15 @@ onBeforeUnmount(() => {
         <article
           v-for="message in chatMessages"
           :key="message.id"
-          :class="['chat-message', `chat-message-${message.kind}`]"
+          :data-chat-message-id="message.id"
+          :class="[
+            'chat-message',
+            `chat-message-${message.kind}`,
+            {
+              'chat-message-receipt': message.type === 'order' || Boolean(message.receiptAction),
+              'chat-message-summary': message.issueSequenceRole === 'PERIOD_SUMMARY'
+            }
+          ]"
         >
           <div v-if="message.showTime" class="chat-time"
             ><span>{{ messageTime(message.createdAt) }}</span></div
@@ -2222,6 +2230,20 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
   font-family: 'Times New Roman', SimSun, '宋体', serif;
   font-weight: 400;
+}
+
+@media (width >= 900px) {
+  .chat-message-receipt .chat-body,
+  .chat-message-summary .chat-body {
+    max-width: calc(100% - 60px);
+  }
+
+  .chat-message-receipt .chat-bubble pre.reference-receipt,
+  .chat-message-summary .chat-bubble > pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre;
+  }
 }
 
 .chat-bubble pre.is-copyable {
