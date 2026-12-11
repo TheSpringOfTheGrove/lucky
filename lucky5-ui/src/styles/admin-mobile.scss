@@ -223,14 +223,33 @@ body.lucky-admin-theme .dashboard-breadcrumb {
     }
     .lucky-admin-sidebar-shell {
       top: 100px !important;
+      bottom: 0 !important;
       width: 230px;
-      height: calc(100vh - 100px) !important;
+      height: auto !important;
+      max-height: calc(100dvh - 100px);
+      min-height: 0;
+      overflow: hidden;
       z-index: 1000 !important;
       background: #222d32;
       transform: translateX(-230px);
       transition: transform 0.2s;
       .lucky-admin-menu {
         width: 230px !important;
+        min-height: 0;
+      }
+      .lucky-admin-menu > .el-scrollbar {
+        height: 100%;
+        min-height: 0;
+      }
+      .lucky-admin-menu > .el-scrollbar > .el-scrollbar__wrap {
+        overflow-x: hidden;
+        overflow-y: auto !important;
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
+      }
+      .lucky-admin-menu > .el-scrollbar > .el-scrollbar__wrap > .el-scrollbar__view {
+        min-height: 100%;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
       }
     }
     .lucky-admin-sidebar-shell--open {
