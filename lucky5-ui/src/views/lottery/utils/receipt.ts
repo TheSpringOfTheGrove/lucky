@@ -5,16 +5,26 @@ export const receiptText = (value: string) => {
   const cancelSuccess = value
     .split('\n')
     .some((line) => [cancelSuccessText, '退码成功'].includes(line.trim()))
-  const body = cancelSuccess
-    ? value
-    : value
-        .replace(/【(编号|套内|套外|面积)】：/g, '【$1】:')
-        .replace('【户型审核成功】✓✓', '【户型审核成功】√√')
-        .replace(/【编号】:\s*(\d+)/g, '【编号】$1')
-        .replace(
-          /【(套外|面积)】:\s*(\d+(?:\.\d+)?)/g,
-          (_, label, amount) => `【${label}】:${Number(amount).toFixed(2)}`
-        )
+  const body = (
+    cancelSuccess
+      ? value
+      : value
+          .replace(/【(编号|套内|套外|面积)】：/g, '【$1】:')
+          .replace('【户型审核成功】✓✓', '【户型审核成功】√√')
+          .replace(/【编号】:\s*(\d+)/g, '【编号】$1')
+  )
+    .replace(
+      /【套外】([：:])\s*(\d+(?:\.\d+)?)/g,
+      (_, colon, amount) => `【套外】${colon}${Number(amount).toFixed(1)}`
+    )
+    .replace(
+      /【退面积】([：:])\s*(\d+(?:\.\d+)?)/g,
+      (_, colon, amount) => `【退面积】${colon}${Number(amount).toFixed(1)}`
+    )
+    .replace(
+      /【面积】([：:])\s*(\d+(?:\.\d+)?)/g,
+      (_, colon, amount) => `【面积】${colon}${Number(amount).toFixed(2)}`
+    )
   return body
     .split('\n')
     .filter(

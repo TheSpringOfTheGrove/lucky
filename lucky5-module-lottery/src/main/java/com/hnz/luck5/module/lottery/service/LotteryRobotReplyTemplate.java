@@ -183,7 +183,7 @@ public class LotteryRobotReplyTemplate {
         return "@" + memberName + "\n[挂牌时间]" + period
                 + "\n【编号】： " + sequence + "\n" + displayCommands(content)
                 + "\n【套内】：" + itemCount
-                + "\n【退面积】：" + receiptMoney(refunded)
+                + "\n【退面积】：" + receiptBetAmount(refunded)
                 + "\n【面积】：" + receiptMoney(balance)
                 + "\ntui碼成功";
     }
@@ -244,8 +244,12 @@ public class LotteryRobotReplyTemplate {
                               BigDecimal amount, BigDecimal balance, String action) {
         return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period) + "\n" + displayCommands(content)
                 + "\n【户型审核成功】√√\n【编号】" + sequence
-                + "\n【套内】:" + itemCount + "\n【套外】:" + receiptMoney(amount)
+                + "\n【套内】:" + itemCount + "\n【套外】:" + receiptBetAmount(amount)
                 + "\n【面积】:" + receiptMoney(balance) + "\n\n" + action;
+    }
+
+    private String receiptBetAmount(BigDecimal value) {
+        return value.setScale(1, java.math.RoundingMode.HALF_UP).toPlainString();
     }
 
     private String receiptMoney(BigDecimal value) {

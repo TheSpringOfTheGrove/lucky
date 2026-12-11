@@ -196,7 +196,7 @@ class LotteryOrderCancelTest {
             assertThat(message.getCommandType()).isEqualTo("CANCEL_SUCCESS");
             assertThat(message.getContent()).isEmpty();
             assertThat(message.getExternalId()).isEqualTo("cancel-success:O-1");
-            assertThat(message.getReply()).contains("【退面积】：100.00", "tui碼成功");
+            assertThat(message.getReply()).contains("【退面积】：100.0", "tui碼成功");
         });
         verify(messageMapper, never()).update(any(), any(LambdaUpdateWrapper.class));
     }

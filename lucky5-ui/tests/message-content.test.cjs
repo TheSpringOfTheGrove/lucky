@@ -28,7 +28,7 @@ const render = (row) => renderToString(vue.h(component, { row }))
 
 test('room and audit share receipt punctuation, amounts and action handling', () => {
   const text = '@会员\n【户型审核成功】✓✓\n【编号】： 2\n【套外】：560\n【面积】：680\n\n点击退码'
-  assert.equal(receipt.receiptText(text), '@会员\n【户型审核成功】√√\n【编号】2\n【套外】:560.00\n【面积】:680.00')
+  assert.equal(receipt.receiptText(text), '@会员\n【户型审核成功】√√\n【编号】2\n【套外】:560.0\n【面积】:680.00')
   assert.equal(receipt.receiptAction(text), 'cancelable')
   assert.equal(receipt.receiptAction(text + '\n已退码'), 'canceled')
 })
