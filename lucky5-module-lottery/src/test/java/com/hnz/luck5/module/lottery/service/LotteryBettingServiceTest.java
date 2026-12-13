@@ -157,11 +157,6 @@ class LotteryBettingServiceTest {
 
     @Test
     void rejectsAmbiguousLegacyStructureInsteadOfFallingBackToPositionParsing() {
-        String misplacedMode = "8122334455667789900全倒配14769配25803配12345678配12465780"
-                + "千百个合123456780除千百合56789百十合56789千十合56789十个合56789"
-                + "四定两数合13579三数合56789取值7值29含0123456除对数10各0.1";
-
-        assertThatThrownBy(() -> service.parse(misplacedMode, odds)).hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("配12配34错误四定各1", odds))
                 .hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("千12百34四定配56各1", odds))
@@ -174,6 +169,40 @@ class LotteryBettingServiceTest {
                 .hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("123走456三定错误各1", odds))
                 .hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void supportsFullReversePairedPoolsWithDelayedFixedMode() {
+        String command = "8122334455667789900全倒配14769配25803配12345678配12465780"
+                + "千百个合123456780除千百合56789百十合56789千十合56789十个合56789"
+                + "四定两数合13579三数合56789取值7值29含0123456除对数10各0.1";
+        String canonical = "8122334455667789900倒配14769配25803配12345678配12465780四定"
+                + "千百个合123456780除千百合56789百十合56789千十合56789十个合56789"
+                + "两数合13579三数合56789取值7值29含0123456除对数10各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(4_859)
+                .containsExactlyElementsOf(service.parse(canonical, odds))
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
+    }
+
+    @Test
+    void supportsFullReverseSinglePairedPoolWithDelayedFixedMode() {
+        String command = "8122334455667789900全倒配14769千百个合123456780除千百合56789"
+                + "百十合56789千十合56789十个合56789四定两数合13579三数合56789"
+                + "取值7值29含0123456除对数10各0.1";
+        String canonical = "8122334455667789900倒配14769四定千百个合123456780除千百合56789"
+                + "百十合56789千十合56789十个合56789两数合13579三数合56789"
+                + "取值7值29含0123456除对数10各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(5_345)
+                .containsExactlyElementsOf(service.parse(canonical, odds))
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
     }
 
     @Test

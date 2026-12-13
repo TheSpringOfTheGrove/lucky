@@ -877,7 +877,7 @@ public class LotteryBettingService {
         }
 
         Matcher inventoryPaired = Pattern.compile(
-                "^([0-9]+)倒配([0-9]+(?:配[0-9]+)+)([二三四])(?:字)?定")
+                "^([0-9]+)倒配([0-9]+(?:配[0-9]+)*)([二三四])(?:字)?定")
                 .matcher(expression);
         if (inventoryPaired.find()) {
             int count = CHINESE_COUNT.get(inventoryPaired.group(3).charAt(0));
@@ -1828,6 +1828,15 @@ public class LotteryBettingService {
     private String normalizeReverseFixedAlias(String content) {
         String modeBeforePool = normalizeModeBeforePoolReverse(content);
         if (!modeBeforePool.equals(content)) return modeBeforePool;
+        Matcher pairedWithDelayedMode = Pattern.compile(
+                "^([0-9]+)(?:全)?倒配([0-9]+(?:配[0-9]+)*)(.*?)([二三四])(?:字)?定"
+                        + "(.*各" + AMOUNT_VALUE_PATTERN + ")$")
+                .matcher(content);
+        if (pairedWithDelayedMode.matches()) {
+            return pairedWithDelayedMode.group(1) + "倒配" + pairedWithDelayedMode.group(2)
+                    + pairedWithDelayedMode.group(4) + "定" + pairedWithDelayedMode.group(3)
+                    + pairedWithDelayedMode.group(5);
+        }
         Matcher matcher = Pattern.compile(
                 "^([0-9]+)([二三四])定倒(.*各" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
         if (matcher.matches()) {
