@@ -198,6 +198,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private MarketCredentialService marketCredentialService;
     @Resource private LotteryMarketSyncService marketSyncService;
     @Resource private LotteryMarketRoutingService marketRoutingService;
+    @Resource private LotteryMarketBalanceService marketBalanceService;
     @Resource private LotteryBatchInsertService batchInsertService;
     @Resource private LotteryMarketOrderStateService marketOrderStateService;
     @Resource private LotteryMemberDeletionGuard memberDeletionGuard;
@@ -1904,11 +1905,10 @@ public class LotteryServiceImpl implements LotteryService {
         LotteryMarketRoutingService.CompactPlan marketPlan = realMarketOrder
                 ? marketRoutingService.planCompact(member.getUserId(), order.getPeriod(), member, expandedMarketItems)
                 : null;
-        // Do not log in to the external market here just to re-check its balance.  That old preflight used a
-        // second client session, evicted the write session and made a player wait through a full login handshake
-        // immediately before dispatch.  The local account is debited atomically below; the authoritative market
-        // batch response is recorded asynchronously; an external failure is the owner's exposure and never
-        // reverses this locally accepted player order.
+        // Reject before allocating a sequence, debiting the member or creating an order when the amount that must
+        // reach the real market exceeds its current balance.  The balance reader shares the same reusable owner
+        // session as BatchBet, so this guard does not create a second login or evict the pending write session.
+        if (marketPlan != null) marketBalanceService.requireSufficient(config, marketPlan.marketTotal());
 
         int periodSequence = allocatePeriodSequence(member.getUserId(), reqVO.getPeriod().trim());
 
@@ -3010,7 +3010,8 @@ public class LotteryServiceImpl implements LotteryService {
         try {
             result = placeBetInternal(bet, actor);
         } catch (ServiceException ex) {
-            if (isBalanceNotEnough(ex)) return balanceNotEnoughReply(member, reqVO);
+            if (isMemberBalanceNotEnough(ex)) return balanceNotEnoughReply(member, reqVO);
+            if (isMarketBalanceNotEnough(ex)) return marketBalanceNotEnoughReply(member, reqVO);
             if (ISSUE_SOURCE_STALE.getCode().equals(ex.getCode())) return drawSourceStaleReply(member, reqVO);
             if (ROOM_CLOSED.getCode().equals(ex.getCode())) return roomClosedReply(member, reqVO);
             if (isPeriodClosed(ex)) return periodClosedReply(member, reqVO);
@@ -3654,7 +3655,8 @@ public class LotteryServiceImpl implements LotteryService {
                 rejected.setChannel(access.channel());
                 rejected.setExternalId(bet.getExternalId());
                 rejected.setSentAt(reqVO.getSentAt());
-                if (isBalanceNotEnough(ex)) return balanceNotEnoughReply(member, rejected);
+                if (isMemberBalanceNotEnough(ex)) return balanceNotEnoughReply(member, rejected);
+                if (isMarketBalanceNotEnough(ex)) return marketBalanceNotEnoughReply(member, rejected);
                 if (isSafeBetRejection(ex)) return betRejectedReply(member, rejected, ex);
                 throw ex;
             }
@@ -3843,6 +3845,16 @@ public class LotteryServiceImpl implements LotteryService {
                 "status", "失败");
     }
 
+    private Map<String, Object> marketBalanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
+        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName());
+        MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
+        message.setStatus("已拒绝");
+        message.setError("余额不足");
+        messageMapper.updateById(message);
+        return map("messageId", message.getId(), "reply", reply, "commandType", "BET_REJECTED",
+                "status", "失败");
+    }
+
     private Map<String, Object> betRejectedReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO,
                                                   ServiceException ex) {
         String reason = playerFacingBetRejection(ex);
@@ -3872,9 +3884,12 @@ public class LotteryServiceImpl implements LotteryService {
         return "当前暂时无法下注，请联系管理员";
     }
 
-    private boolean isBalanceNotEnough(ServiceException ex) {
-        return MEMBER_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode())
-                || MARKET_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode());
+    private boolean isMemberBalanceNotEnough(ServiceException ex) {
+        return MEMBER_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode());
+    }
+
+    private boolean isMarketBalanceNotEnough(ServiceException ex) {
+        return MARKET_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode());
     }
 
     private boolean isPeriodClosed(ServiceException ex) {

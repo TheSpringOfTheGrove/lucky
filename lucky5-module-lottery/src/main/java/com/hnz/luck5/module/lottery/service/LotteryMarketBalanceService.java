@@ -14,17 +14,17 @@ import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.MARKET_BALAN
 @Service
 public class LotteryMarketBalanceService {
 
-    @Resource private Wa55MarketClient marketClient;
+    @Resource private Wa55MarketOrderClient marketClient;
     @Resource private MarketCredentialService credentialService;
 
     public void requireSufficient(LotteryConfigDO config, BigDecimal requiredAmount) {
         if (requiredAmount == null || requiredAmount.signum() <= 0) {
             return;
         }
-        Wa55MarketClient.Snapshot snapshot = marketClient.read(new Wa55MarketClient.Credentials(
+        Wa55MarketOrderClient.AccountSnapshot snapshot = marketClient.readBalance(new Wa55MarketOrderClient.Credentials(
                 config.getUpstreamUrl(), config.getUpstreamAccount(),
-                credentialService.decrypt(config.getMarketPasswordEncrypted())), false);
-        BigDecimal balance = snapshot.account() == null ? null : snapshot.account().balance();
+                credentialService.decrypt(config.getMarketPasswordEncrypted())));
+        BigDecimal balance = snapshot.balance();
         if (balance == null) {
             throw exception(MARKET_ACCOUNT_NOT_READY);
         }

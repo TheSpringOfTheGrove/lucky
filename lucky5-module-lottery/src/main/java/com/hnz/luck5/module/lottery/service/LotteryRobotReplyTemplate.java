@@ -210,6 +210,10 @@ public class LotteryRobotReplyTemplate {
                 + "\n【您目前】：" + number(balance);
     }
 
+    public String marketBalanceNotEnough(String memberName) {
+        return "@" + memberName + "\n余额不足";
+    }
+
     public String betRejected(String memberName, String reason) {
         if ("指令错误".equals(reason)) {
             return "@" + memberName + "\n指令错误";
