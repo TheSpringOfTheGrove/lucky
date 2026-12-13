@@ -102,6 +102,7 @@ const useLucky5StoreBase = defineStore('lucky5', {
     membersRefreshing: false,
     rebateMembersRefreshing: false,
     marketConnectionRefreshing: false,
+    configVerificationToken: 0,
     saving: false,
     operator: { username: '', expireAt: '' },
     room: { open: false, online: 0 },
@@ -265,27 +266,44 @@ const useLucky5StoreBase = defineStore('lucky5', {
     async saveConfig(payload: Record<string, any>) {
       this.saving = true
       try {
-        const connection = await saveConfigApi(payload)
-        this.market.connection = { ...this.market.connection, ...connection }
-        await this.initialize(true)
-        const current = this.market.connection
-        if (current.status === '已连接') {
-          ElMessage.success('配置已保存，盘口验证成功')
-        } else if (current.status === '连接失败') {
-          ElMessage.error(`配置已保存，但盘口验证失败：${current.error || '请检查账号配置'}`)
-        } else {
-          ElMessage.success('配置已保存')
+        const state = await saveConfigApi(payload)
+        if (state?.config) this.config = { ...this.config, ...state.config }
+        if (state?.connection) {
+          this.market.connection = { ...this.market.connection, ...state.connection }
         }
-        return connection
+        const verificationToken = ++this.configVerificationToken
+        ElMessage.success('配置已保存，盘口正在后台验证')
+        void this.pollConfigVerification(verificationToken)
+        return state
       } catch (error: any) {
         if (error !== 'error') {
           ElMessage.error(error?.message || '配置保存或验证失败')
         }
-        await this.initialize(true)
         return false
       } finally {
         this.saving = false
       }
+    },
+    async pollConfigVerification(token: number, attempt = 0) {
+      if (token !== this.configVerificationToken) return
+      const delays = [800, 1500, 2500, 5000, 10000, 15000]
+      if (attempt >= delays.length) return
+      window.setTimeout(async () => {
+        if (token !== this.configVerificationToken) return
+        await this.refreshMarketConnection()
+        if (token !== this.configVerificationToken) return
+        const current = this.market.connection
+        if (current.status === '已连接') {
+          ElMessage.success('盘口验证成功')
+          return
+        }
+        if (current.status?.startsWith('老板模式')) return
+        if (current.status === '连接失败' || current.status === '未配置') {
+          ElMessage.error(`配置已保存，但盘口验证失败：${current.error || '请检查账号配置'}`)
+          return
+        }
+        void this.pollConfigVerification(token, attempt + 1)
+      }, delays[attempt])
     },
     async testConfig(payload: Record<string, any>) {
       try {

@@ -24,7 +24,7 @@ public interface LotteryService {
 
     Map<String, Object> testConfig(LotteryReqVO.Config reqVO);
 
-    Map<String, Object> verifyMarketConnection();
+    Map<String, Object> verifyMarketConnectionAsync();
 
     Map<String, Object> syncMarket();
 

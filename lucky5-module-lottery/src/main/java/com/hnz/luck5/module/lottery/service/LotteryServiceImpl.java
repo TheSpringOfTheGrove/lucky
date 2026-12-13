@@ -829,9 +829,15 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
-    public Map<String, Object> verifyMarketConnection() {
+    public Map<String, Object> verifyMarketConnectionAsync() {
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
-        return marketSyncService.verifyCurrentConnection(TenantContextHolder.getRequiredTenantId(), userId);
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        marketSyncService.verifyCurrentConnectionAsync(tenantId, userId);
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("config", configMap(findUserConfig(userId)));
+        state.put("connection", marketSyncService.connectionSnapshot(tenantId, userId));
+        state.put("verificationPending", true);
+        return state;
     }
 
     @Override

@@ -80,6 +80,10 @@ public class LotteryMarketSyncService {
     private volatile long activeDrawTimeMillis;
     private volatile long queuedDrawTimeMillis;
     private volatile String preferredClockOwnerKey;
+    private volatile String lastMarketDistributionSignature = "";
+    private volatile long lastMarketDistributionAtMillis;
+    private volatile String lastBackupDistributionSignature = "";
+    private volatile long lastBackupDistributionAtMillis;
 
     @Resource private LotteryConfigMapper lotteryConfigMapper;
     @Resource private MarketConnectionMapper marketConnectionMapper;
@@ -101,6 +105,7 @@ public class LotteryMarketSyncService {
     @Resource(name = "lotteryDrawDistributionExecutor") private Executor drawDistributionExecutor;
     @Resource(name = "lotteryPeriodSummaryExecutor") private Executor periodSummaryExecutor;
     @Resource(name = "lotteryPeriodSummaryCoordinatorExecutor") private Executor periodSummaryCoordinatorExecutor;
+    @Resource(name = "lotteryConfigVerificationExecutor") private Executor configVerificationExecutor;
     @Lazy @Resource private LotteryService lotteryService;
 
     @Value("${lottery.market.settlement-recovery-seconds:120}")
@@ -117,6 +122,12 @@ public class LotteryMarketSyncService {
 
     @Value("${lottery.market.hot-window-after-seconds:45}")
     private long hotWindowAfterSeconds;
+
+    @Value("${lottery.market.unchanged-distribution-interval-ms:1000}")
+    private long unchangedMarketDistributionIntervalMs;
+
+    @Value("${lottery.market.backup-unchanged-distribution-interval-ms:5000}")
+    private long unchangedBackupDistributionIntervalMs;
 
     @Value("${lottery.draw-source.tenant-id:1}")
     private Long drawSourceTenantId;
@@ -518,6 +529,36 @@ public class LotteryMarketSyncService {
     }
 
     /**
+     * Schedules a credential verification without making the configuration save request wait for external I/O.
+     * The task re-reads the persisted configuration after the save transaction has committed.
+     */
+    public void verifyCurrentConnectionAsync(Long tenantId, Long userId) {
+        TenantUtils.execute(tenantId, () -> {
+            LotteryConfigDO config = DataPermissionUtils.executeIgnore(() -> lotteryConfigMapper.selectOne(
+                    new LambdaQueryWrapper<LotteryConfigDO>().eq(LotteryConfigDO::getUserId, userId).last("LIMIT 1")));
+            if (config == null || !configured(config)) {
+                updateConnection(userId, config != null && Boolean.TRUE.equals(config.getBossMode())
+                        ? "老板模式（使用系统开奖源）" : "未配置", "", "", null, "", false);
+            } else {
+                updateConnection(userId, "连接中", null, null, null, "", false);
+            }
+        });
+        try {
+            configVerificationExecutor.execute(() -> {
+                try {
+                    verifyCurrentConnection(tenantId, userId);
+                } catch (RuntimeException ex) {
+                    // verifyCurrentConnection normally converts market failures into connection state. Keep the
+                    // executor alive if a local persistence failure escapes that boundary.
+                    LOGGER.error("盘口账户后台验证异常 tenant={} user={}", tenantId, userId, ex);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            LOGGER.warn("盘口账户后台验证队列已满 tenant={} user={}", tenantId, userId);
+        }
+    }
+
+    /**
      * Updates the cached balance immediately from the pre-submit market snapshot. An asynchronous read follows and
      * replaces this estimate with the exact external balance, so this method never performs network I/O.
      */
@@ -569,6 +610,7 @@ public class LotteryMarketSyncService {
         long syncStartedAt = System.nanoTime();
         List<LotteryConfigDO> sources = clockCandidates(configs);
         Wa55MarketClient.Snapshot snapshot = null;
+        LotteryConfigDO connectedSource = null;
         long sourceReadMs = 0;
         long resultClaimMs = 0;
         for (LotteryConfigDO source : sources) {
@@ -585,13 +627,7 @@ public class LotteryMarketSyncService {
                 LOGGER.debug("Lucky5 draw source timing: source=market readMs={} claimMs={} observedDraws={} acceptedDraws={}",
                         readMs, resultClaimMs, fetched.draws().size(), accepted.size());
                 snapshot = new Wa55MarketClient.Snapshot(fetched.lineUrl(), fetched.account(), fetched.issue(), accepted);
-                try {
-                    TenantUtils.execute(source.getTenantId(), () -> updateConnection(source.getUserId(), "已连接",
-                            fetched.lineUrl(), null, null, "", true));
-                } catch (RuntimeException ex) {
-                    LOGGER.warn("开奖时钟连接状态更新失败 tenant={} user={}: {}", source.getTenantId(),
-                            source.getUserId(), rootMessage(ex));
-                }
+                connectedSource = source;
                 preferredClockOwnerKey = ownerRefreshKey(source);
                 break;
             } catch (RuntimeException ex) {
@@ -604,6 +640,17 @@ public class LotteryMarketSyncService {
             return null;
         }
         Wa55MarketClient.Snapshot sharedSnapshot = snapshot;
+        if (!shouldDistributeMarketSnapshot(sharedSnapshot, System.currentTimeMillis())) return sharedSnapshot;
+        LotteryConfigDO clockSource = connectedSource;
+        if (clockSource != null) {
+            try {
+                TenantUtils.execute(clockSource.getTenantId(), () -> updateConnection(clockSource.getUserId(), "已连接",
+                        sharedSnapshot.lineUrl(), null, null, "", true));
+            } catch (RuntimeException ex) {
+                LOGGER.warn("开奖时钟连接状态更新失败 tenant={} user={}: {}", clockSource.getTenantId(),
+                        clockSource.getUserId(), rootMessage(ex));
+            }
+        }
         long distributionStartedAt = System.nanoTime();
         List<PeriodSummaryPublication> summaryPublications = Collections.synchronizedList(new ArrayList<>());
         List<CompletableFuture<Void>> distributions = new ArrayList<>(configs.size());
@@ -709,6 +756,7 @@ public class LotteryMarketSyncService {
                 List<Wa55MarketClient.Draw> draws = acceptedDraws(BY123_DRAW_SOURCE, by123DrawClient.readDraws());
                 long readAndClaimMs = (System.nanoTime() - readStartedAt) / 1_000_000;
                 if (draws.isEmpty()) return;
+                if (!shouldDistributeBackupDraws(draws, System.currentTimeMillis())) return;
                 long distributionStartedAt = System.nanoTime();
                 List<PeriodSummaryPublication> publications = Collections.synchronizedList(new ArrayList<>());
                 List<CompletableFuture<Void>> distributions = new ArrayList<>(configs.size());
@@ -818,6 +866,42 @@ public class LotteryMarketSyncService {
         }
         if (loggedDrawConflicts.size() > 512) loggedDrawConflicts.clear();
         return accepted;
+    }
+
+    /**
+     * Hot polling still observes the upstream every 250 ms, but unchanged snapshots only fan out once per second.
+     * Period/status/result changes bypass the throttle so closing, drawing and opening semantics stay immediate.
+     */
+    private synchronized boolean shouldDistributeMarketSnapshot(Wa55MarketClient.Snapshot snapshot, long nowMillis) {
+        String issueSignature = Objects.toString(snapshot.issue().period(), "") + '|'
+                + Objects.toString(snapshot.issue().status(), "") + '|'
+                + snapshot.issue().marketStatus() + '|'
+                + Objects.toString(snapshot.issue().drawTime(), "") + '|'
+                + drawSignature(snapshot.draws());
+        boolean changed = !issueSignature.equals(lastMarketDistributionSignature);
+        long interval = Math.max(250, unchangedMarketDistributionIntervalMs);
+        if (!changed && nowMillis - lastMarketDistributionAtMillis < interval) return false;
+        lastMarketDistributionSignature = issueSignature;
+        lastMarketDistributionAtMillis = nowMillis;
+        return true;
+    }
+
+    /** Backup history is immutable between draws; a five-second retry is enough for new owners and failed writes. */
+    private synchronized boolean shouldDistributeBackupDraws(List<Wa55MarketClient.Draw> draws, long nowMillis) {
+        String signature = drawSignature(draws);
+        boolean changed = !signature.equals(lastBackupDistributionSignature);
+        long interval = Math.max(1000, unchangedBackupDistributionIntervalMs);
+        if (!changed && nowMillis - lastBackupDistributionAtMillis < interval) return false;
+        lastBackupDistributionSignature = signature;
+        lastBackupDistributionAtMillis = nowMillis;
+        return true;
+    }
+
+    private String drawSignature(List<Wa55MarketClient.Draw> draws) {
+        return draws.stream()
+                .map(draw -> Objects.toString(draw.period(), "") + ':' + Objects.toString(draw.result(), ""))
+                .sorted()
+                .toList().toString();
     }
 
     private synchronized void observeDrawTime(LocalDateTime drawTime, long nowMillis) {

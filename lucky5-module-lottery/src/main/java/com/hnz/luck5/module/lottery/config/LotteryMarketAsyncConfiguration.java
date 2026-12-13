@@ -34,6 +34,19 @@ public class LotteryMarketAsyncConfiguration {
         return executor;
     }
 
+    /** Configuration verification can wait on an unavailable upstream and must never hold an HTTP request thread. */
+    @Bean("lotteryConfigVerificationExecutor")
+    public Executor lotteryConfigVerificationExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(32);
+        executor.setThreadNamePrefix("lottery-config-verify-");
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
+
     /** Large paged bet-detail reads must never occupy the market write or balance-read pools. */
     @Bean("lotteryMarketDetailExecutor")
     public Executor lotteryMarketDetailExecutor() {

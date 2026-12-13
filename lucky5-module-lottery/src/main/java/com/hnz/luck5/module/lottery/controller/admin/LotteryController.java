@@ -66,7 +66,7 @@ public class LotteryController {
     @PreAuthorize("@ss.hasPermission('lottery:config:manage')")
     public CommonResult<Map<String, Object>> saveConfig(@Valid @RequestBody LotteryReqVO.Config reqVO) {
         lotteryService.saveConfig(reqVO);
-        return success(lotteryService.verifyMarketConnection());
+        return success(lotteryService.verifyMarketConnectionAsync());
     }
 
     @PostMapping("/config/test")

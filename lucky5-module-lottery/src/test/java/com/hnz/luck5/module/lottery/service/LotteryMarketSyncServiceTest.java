@@ -67,6 +67,47 @@ class LotteryMarketSyncServiceTest {
     }
 
     @Test
+    void throttlesOnlyUnchangedMarketDistribution() {
+        ReflectionTestUtils.setField(service, "unchangedMarketDistributionIntervalMs", 1_000L);
+        LocalDateTime now = LocalDateTime.of(2026, 12, 13, 20, 0);
+        Wa55MarketClient.Snapshot open = new Wa55MarketClient.Snapshot("https://market.example", null,
+                new Wa55MarketClient.Issue("20261213200", "OPEN", 1, 90, now, now,
+                        "20261213201", now.plusMinutes(5), "{}"), List.of());
+        Wa55MarketClient.Snapshot closed = new Wa55MarketClient.Snapshot("https://market.example", null,
+                new Wa55MarketClient.Issue("20261213200", "CLOSED", 0, 0, now, now,
+                        "20261213201", now.plusMinutes(5), "{}"), List.of());
+
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeMarketSnapshot", open, 10_000L)).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeMarketSnapshot", open, 10_250L)).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeMarketSnapshot", open, 11_000L)).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeMarketSnapshot", closed, 11_050L)).isTrue();
+    }
+
+    @Test
+    void distributesNewBackupResultImmediatelyAndRetriesUnchangedHistoryPeriodically() {
+        ReflectionTestUtils.setField(service, "unchangedBackupDistributionIntervalMs", 5_000L);
+        LocalDateTime now = LocalDateTime.of(2026, 12, 13, 20, 0);
+        List<Wa55MarketClient.Draw> first = List.of(
+                new Wa55MarketClient.Draw("20261213199", "12345", now, now, "{}"));
+        List<Wa55MarketClient.Draw> changed = List.of(
+                new Wa55MarketClient.Draw("20261213199", "12345", now, now, "{}"),
+                new Wa55MarketClient.Draw("20261213200", "67890", now.plusMinutes(5), now.plusMinutes(5), "{}"));
+
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeBackupDraws", first, 10_000L)).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeBackupDraws", first, 14_000L)).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeBackupDraws", changed, 14_100L)).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(service,
+                "shouldDistributeBackupDraws", changed, 19_100L)).isTrue();
+    }
+
+    @Test
     void manualReviewOnlyDrawnIssueCanBeIsolatedWithoutLambdaCacheLookup() {
         OrderMapper orderMapper = mock(OrderMapper.class);
         when(orderMapper.selectCount(any())).thenReturn(1L, 0L);

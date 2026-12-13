@@ -17,19 +17,20 @@ import static org.mockito.Mockito.when;
 class LotteryControllerConfigTest {
 
     @Test
-    void saveConfigImmediatelyVerifiesAndReturnsConnection() {
+    void saveConfigQueuesVerificationAndReturnsPersistedState() {
         LotteryService service = mock(LotteryService.class);
         LotteryController controller = new LotteryController();
         ReflectionTestUtils.setField(controller, "lotteryService", service);
         LotteryReqVO.Config request = new LotteryReqVO.Config();
-        Map<String, Object> connection = Map.of("status", "connected", "balance", 975);
-        when(service.verifyMarketConnection()).thenReturn(connection);
+        Map<String, Object> state = Map.of("verificationPending", true,
+                "connection", Map.of("status", "连接中"));
+        when(service.verifyMarketConnectionAsync()).thenReturn(state);
 
         CommonResult<Map<String, Object>> result = controller.saveConfig(request);
 
         InOrder order = inOrder(service);
         order.verify(service).saveConfig(request);
-        order.verify(service).verifyMarketConnection();
-        assertThat(result.getData()).isEqualTo(connection);
+        order.verify(service).verifyMarketConnectionAsync();
+        assertThat(result.getData()).isEqualTo(state);
     }
 }
