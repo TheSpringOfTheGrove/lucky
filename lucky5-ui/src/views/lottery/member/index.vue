@@ -361,7 +361,7 @@ const refreshMemberStatistics = async () => {
 
 const startMemberRefresh = () => {
   if (!memberRefreshTimer) {
-    void store.refreshMembers()
+    void store.refreshMemberList()
     memberRefreshTimer = window.setInterval(() => void store.refreshMembers(), 2_000)
   }
   if (!memberStatisticsRefreshTimer) {

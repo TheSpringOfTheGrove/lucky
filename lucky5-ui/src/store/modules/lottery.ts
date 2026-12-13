@@ -22,6 +22,8 @@ import {
   getChimaRecordsApi,
   getDrawHistoryApi,
   getOrdersApi,
+  getOddsApi,
+  getMembersApi,
   getMemberSnapshotsApi,
   getDefaultRebateRatesApi,
   getRebateMembersApi,
@@ -99,7 +101,10 @@ const useLucky5StoreBase = defineStore('lucky5', {
     loaded: false,
     loadedUserId: 0,
     loading: false,
+    membersLoaded: false,
+    memberListRefreshing: false,
     membersRefreshing: false,
+    oddsRefreshing: false,
     rebateMembersRefreshing: false,
     marketConnectionRefreshing: false,
     configVerificationToken: 0,
@@ -214,6 +219,7 @@ const useLucky5StoreBase = defineStore('lucky5', {
         this.links = data.links
         this.odds = data.odds
         this.members = data.members
+        this.membersLoaded = true
         this.amountRecords = data.amountRecords
         this.orders = data.orders
         this.drawHistory = data.drawHistory
@@ -239,11 +245,16 @@ const useLucky5StoreBase = defineStore('lucky5', {
     notify(message = '操作成功') {
       ElMessage.success(message)
     },
-    async perform(action: () => Promise<unknown>, successMessage: string) {
+    async perform(
+      action: () => Promise<unknown>,
+      successMessage: string,
+      refresh?: () => Promise<unknown>
+    ) {
       this.saving = true
       try {
         const response = await action()
-        await this.initialize(true)
+        if (refresh) await refresh()
+        else await this.initialize(true)
         ElMessage.success(successMessage)
         return response
       } catch (error: any) {
@@ -251,7 +262,8 @@ const useLucky5StoreBase = defineStore('lucky5', {
         if (error !== 'error') {
           ElMessage.error(error?.message || '操作失败')
         }
-        await this.initialize(true)
+        if (refresh) await refresh()
+        else await this.initialize(true)
         return false
       } finally {
         this.saving = false
@@ -332,6 +344,7 @@ const useLucky5StoreBase = defineStore('lucky5', {
       }
     },
     async refreshMembers() {
+      if (!this.membersLoaded) return this.refreshMemberList()
       if (this.membersRefreshing) return false
       this.membersRefreshing = true
       try {
@@ -346,6 +359,31 @@ const useLucky5StoreBase = defineStore('lucky5', {
         return false
       } finally {
         this.membersRefreshing = false
+      }
+    },
+    async refreshMemberList() {
+      if (this.memberListRefreshing) return false
+      this.memberListRefreshing = true
+      try {
+        this.members = await getMembersApi()
+        this.membersLoaded = true
+        return true
+      } catch {
+        return false
+      } finally {
+        this.memberListRefreshing = false
+      }
+    },
+    async refreshOdds() {
+      if (this.oddsRefreshing) return false
+      this.oddsRefreshing = true
+      try {
+        this.odds = await getOddsApi()
+        return true
+      } catch {
+        return false
+      } finally {
+        this.oddsRefreshing = false
       }
     },
     async refreshRebateMembers() {
@@ -389,7 +427,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
       return this.perform(() => unbindIntegrationApi(key), '已解绑')
     },
     saveMember(payload: Record<string, any>) {
-      return this.perform(() => saveMemberApi(payload), '会员已保存')
+      return this.perform(
+        () => saveMemberApi(payload),
+        '会员已保存',
+        () => this.refreshMemberList()
+      )
     },
     transferMember(id: string, amount: number, type: '上分' | '下分') {
       return this.perform(() => transferMemberApi(id, amount, type), '余额已更新')
@@ -502,7 +544,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
       return this.perform(() => settlePendingIssuesApi(), '待结算期号已处理')
     },
     saveOdds() {
-      return this.perform(() => saveOddsApi(this.odds), '赔率已保存')
+      return this.perform(
+        () => saveOddsApi(this.odds),
+        '赔率已保存',
+        () => this.refreshOdds()
+      )
     },
     saveDiscounts(members: Record<string, any>[] = this.members) {
       const payload = members.map(

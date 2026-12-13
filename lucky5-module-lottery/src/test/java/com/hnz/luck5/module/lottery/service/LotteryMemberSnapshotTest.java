@@ -34,6 +34,7 @@ class LotteryMemberSnapshotTest {
         TenantContextHolder.setTenantId(1L);
         service = new LotteryServiceImpl();
         ReflectionTestUtils.setField(service, "memberMapper", memberMapper);
+        ReflectionTestUtils.setField(service, "rebateCalculator", new LotteryRebateCalculator());
     }
 
     @AfterEach
@@ -62,6 +63,25 @@ class LotteryMemberSnapshotTest {
             assertThat(snapshot.get("profitLoss")).isEqualTo(new BigDecimal("-25.00"));
             assertThat(snapshot.get("status")).isEqualTo("在线");
             assertThat(snapshot.get("version")).isEqualTo(3);
+        });
+    }
+
+    @Test
+    void fullMemberListSupportsFastPageLoadingWithoutBootstrap() {
+        MemberDO member = new MemberDO();
+        member.setId("M-LIST");
+        member.setName("测试会员");
+        member.setBalance(new BigDecimal("88.00"));
+        member.setNormalRate(BigDecimal.ONE);
+        member.setLhhRate(BigDecimal.ZERO);
+        member.setStatus("离线");
+        member.setVersion(1);
+        when(memberMapper.selectList(any())).thenReturn(List.of(member));
+
+        assertThat(service.getMembers()).singleElement().satisfies(row -> {
+            assertThat(row.get("id")).isEqualTo("M-LIST");
+            assertThat(row.get("name")).isEqualTo("测试会员");
+            assertThat(row.get("balance")).isEqualTo(new BigDecimal("88.00"));
         });
     }
 

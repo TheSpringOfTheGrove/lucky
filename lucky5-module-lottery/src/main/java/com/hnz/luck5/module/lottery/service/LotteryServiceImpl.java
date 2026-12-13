@@ -356,6 +356,13 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
+    public List<Map<String, Object>> getMembers() {
+        return memberMapper.selectList(new LambdaQueryWrapper<MemberDO>().orderByAsc(MemberDO::getId)).stream()
+                .map(item -> memberMap(item, rebateCalculator.empty()))
+                .toList();
+    }
+
+    @Override
     public List<Map<String, Object>> getMemberSnapshots() {
         LocalDateTime onlineCutoff = LocalDateTime.now().minus(MEMBER_ONLINE_TIMEOUT);
         return memberMapper.selectList(new LambdaQueryWrapper<MemberDO>().orderByAsc(MemberDO::getId)).stream()
@@ -3042,10 +3049,22 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
+    public List<Map<String, Object>> getOdds() {
+        Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
+        return getEffectiveOdds(userId).stream().map(this::oddMap).toList();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveOdds(LotteryReqVO.Odds reqVO) {
+        List<String> codes = reqVO.getOdds().stream().map(LotteryReqVO.Odd::getId)
+                .filter(StrUtil::isNotBlank).distinct().toList();
+        Map<String, OddDO> existingByCode = codes.isEmpty() ? new HashMap<>()
+                : oddMapper.selectList(new LambdaQueryWrapper<OddDO>().in(OddDO::getCode, codes)).stream()
+                        .collect(Collectors.toMap(OddDO::getCode, Function.identity(), (first, ignored) -> first,
+                                HashMap::new));
         for (LotteryReqVO.Odd value : reqVO.getOdds()) {
-            OddDO item = oddMapper.selectOne(new LambdaQueryWrapper<OddDO>().eq(OddDO::getCode, value.getId()));
+            OddDO item = existingByCode.get(value.getId());
             if (item == null) {
                 item = new OddDO();
                 item.setCode(value.getId());
@@ -3057,6 +3076,7 @@ public class LotteryServiceImpl implements LotteryService {
                 item.setMaxLimit(value.getMaxLimit());
                 item.setStatus(value(value.getStatus(), "启用"));
                 oddMapper.insert(item);
+                existingByCode.put(value.getId(), item);
             } else {
                 item.setPlay(value(value.getPlay(), item.getPlay()));
                 item.setItem(value(value.getItem(), item.getItem()));

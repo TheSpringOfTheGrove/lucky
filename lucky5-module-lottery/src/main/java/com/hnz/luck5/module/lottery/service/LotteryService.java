@@ -40,6 +40,8 @@ public interface LotteryService {
 
     String saveMember(LotteryReqVO.Member reqVO);
 
+    List<Map<String, Object>> getMembers();
+
     List<Map<String, Object>> getMemberSnapshots();
 
     List<Map<String, Object>> getMemberStatistics(Integer timeType);
@@ -130,6 +132,8 @@ public interface LotteryService {
     PageResult<Map<String, Object>> getMessages(LotteryReqVO.MessagePage reqVO);
 
     Map<String, Object> processIncomingMessage(LotteryReqVO.IncomingMessage reqVO);
+
+    List<Map<String, Object>> getOdds();
 
     void saveOdds(LotteryReqVO.Odds reqVO);
 

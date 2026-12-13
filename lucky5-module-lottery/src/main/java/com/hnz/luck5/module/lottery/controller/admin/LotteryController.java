@@ -121,6 +121,12 @@ public class LotteryController {
         return success(lotteryService.saveMember(reqVO));
     }
 
+    @GetMapping("/members")
+    @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
+    public CommonResult<List<Map<String, Object>>> getMembers() {
+        return success(lotteryService.getMembers());
+    }
+
     @GetMapping("/members/snapshot")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
     public CommonResult<List<Map<String, Object>>> getMemberSnapshots() {
@@ -392,6 +398,12 @@ public class LotteryController {
     @PreAuthorize("@ss.hasPermission('lottery:message:manage')")
     public CommonResult<Map<String, Object>> processIncomingMessage(@Valid @RequestBody LotteryReqVO.IncomingMessage reqVO) {
         return success(lotteryService.processIncomingMessage(reqVO));
+    }
+
+    @GetMapping("/odds")
+    @PreAuthorize("@ss.hasPermission('lottery:odds:manage')")
+    public CommonResult<List<Map<String, Object>>> getOdds() {
+        return success(lotteryService.getOdds());
     }
 
     @PutMapping("/odds")

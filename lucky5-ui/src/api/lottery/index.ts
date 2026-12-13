@@ -96,6 +96,9 @@ export const saveMemberApi = (data: Record<string, any>) =>
     ? request.put({ url: `${base}/members/${data.id}`, data })
     : request.post({ url: `${base}/members`, data })
 
+export const getMembersApi = () =>
+  request.get<Record<string, any>[]>({ url: `${base}/members` })
+
 export const getMemberSnapshotsApi = () =>
   request.get<Record<string, any>[]>({ url: `${base}/members/snapshot` })
 
@@ -216,6 +219,8 @@ export const clearChimaRecordsApi = (password: string) =>
 
 export const getChimaRecordsApi = () =>
   request.get<Record<string, any>[]>({ url: `${base}/chima-records` })
+
+export const getOddsApi = () => request.get<Record<string, any>[]>({ url: `${base}/odds` })
 
 export const saveOddsApi = (odds: Record<string, any>[]) =>
   request.put({ url: `${base}/odds`, data: { odds } })

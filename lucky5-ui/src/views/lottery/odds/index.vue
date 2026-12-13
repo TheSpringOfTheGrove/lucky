@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, onMounted, reactive, watch } from 'vue'
 import { useLucky5Store } from '@/store/modules/lottery'
 
 type OddsRow = {
@@ -109,6 +109,8 @@ const save = () => {
   }))
   store.saveOdds()
 }
+
+onMounted(() => void store.refreshOdds())
 </script>
 
 <template>
