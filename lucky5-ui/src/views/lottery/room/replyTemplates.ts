@@ -6,8 +6,10 @@ export const isRoomAmountCommand = (value: string) => /^(上|下)(?:分)?\s*\d+(
 export const normalizeRoomReply = (value: string) => value
   .replace(/累计流水：([^\n，]+)，普通：([^\n，]+)，龙虎：[^\n]*/g, '累计流水：$1')
   .replace(/\n普通流水：[^\n]*/g, '')
-  .replace(/可返流水：([^\n，]+)，普通：([^\n，]+)，龙虎：[^\n]*\n返还水：[^\n]*\n目前：/g,
-    '可返流水：$1\n普通：$2\n\n目前：')
+  .replace(/可返流水：([^\n，]+)，普通：[^\n，]+，龙虎：[^\n]*\n返还水：([^\n，]+)，普通：[^\n，]+，龙虎：[^\n]*\n目前：/g,
+    '可返流水：$1\n已添加水：$2\n\n目前：')
+  .replace(/可返：([^\n]+)\n普通：[^\n]+\n已回：([^\n]+)\n\n目前：/g,
+    '可返流水：$1\n已添加水：$2\n\n目前：')
   .replace(/【目前房源】：\n目前无房源/g, '【今日房源】：')
   .replace(/【目前房源】/g, '【今日房源】')
   .replace(/【您目前】：/g, '【您目前余】')

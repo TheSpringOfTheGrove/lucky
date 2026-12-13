@@ -37,9 +37,11 @@ test('room detects member amount commands without treating a numeric bet as one'
 
 test('saved flow and balance replies replay in the current customer layout', () => {
   assert.equal(normalizeRoomReply('@玩家\n累计流水：708.00，普通：708.00，龙虎：0.00'),
-    '@玩家\n累计流水：708.00\n普通流水：708.00')
+    '@玩家\n累计流水：708.00')
   assert.equal(normalizeRoomReply('@玩家\n可返流水：708.00，普通：708.00，龙虎：0.00\n返还水：0.000，普通：0.000，龙虎：0.000\n目前：25835.70'),
-    '@玩家\n可返流水：708.00\n普通：708.00\n\n目前：25835.70')
+    '@玩家\n可返流水：708.00\n已添加水：0.000\n\n目前：25835.70')
+  assert.equal(normalizeRoomReply('@玩家\n可返：370.30\n普通：370.30\n已回：3.70\n\n目前：10456.12'),
+    '@玩家\n可返流水：370.30\n已添加水：3.70\n\n目前：10456.12')
   assert.equal(normalizeRoomReply('@玩家\n【目前房源】：\n目前无房源\n\n【您目前】：\n20031'),
     '@玩家\n【今日房源】：\n\n【您目前余】\n20031')
 })

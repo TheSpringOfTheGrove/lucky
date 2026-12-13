@@ -30,7 +30,7 @@ import { useRoomChatViewport } from './useRoomChatViewport'
 type ChatKind = 'member' | 'other' | 'robot'
 type ChatType = 'text' | 'transition' | 'order' | 'amount' | 'balance' | 'draw'
 
-const ROBOT_DISPLAY_NAME = '皇冠机器人'
+const ROBOT_DISPLAY_NAME = '机器人'
 const SCRATCH_COUNTDOWN_COMPENSATION_SECONDS = 5
 const SCRATCH_PERIOD_SECONDS = 300
 
@@ -1039,6 +1039,18 @@ watch(composer, async () => {
   resizeComposer()
 })
 
+const reconcileSubmittedMessage = async (
+  serverMessageId: string,
+  optimisticMessageId: string,
+  optimisticRobotMessageId: string
+) => {
+  await loadSession(true)
+  if (!session.value?.messages.some((message) => message.id === serverMessageId)) return
+  localMessages.value = localMessages.value.filter(
+    (message) => message.id !== optimisticMessageId && message.id !== optimisticRobotMessageId
+  )
+}
+
 const submitChat = async () => {
   const content = composer.value.trim()
   if (!content || !session.value || saving.value) return
@@ -1073,7 +1085,8 @@ const submitChat = async () => {
     saving.value = false
     optimisticMessage.serverMessageId = result.messageId
     rememberPlayerSentAt(result.messageId, submittedAt)
-    if (result.commandType === 'AMOUNT_REJECTED' && result.reply) {
+    const immediateReply = result.reply?.trim()
+    if (immediateReply && result.commandType !== 'DRAW_REQUEST') {
       localMessages.value = [
         ...localMessages.value,
         {
@@ -1098,7 +1111,7 @@ const submitChat = async () => {
       localMessages.value = [
         ...localMessages.value,
         {
-          id: `pending-robot-message-${externalId}`,
+          id: optimisticRobotMessageId,
           kind: 'robot',
           type: 'draw',
           content: result.reply,
@@ -1119,16 +1132,16 @@ const submitChat = async () => {
           }
         }
       ]
-    } else {
-      await loadSession(true)
     }
+    // The send response already contains the authoritative receipt. Show it immediately and let the
+    // full session refresh reconcile order/message state in the background instead of delaying the UI.
+    void reconcileSubmittedMessage(
+      result.messageId,
+      optimisticMessageId,
+      optimisticRobotMessageId
+    )
     scheduleSessionRefresh()
     scheduleBetReplyRefresh()
-    if (session.value.messages.some((message) => message.id === result.messageId)) {
-      localMessages.value = localMessages.value.filter(
-        (message) => message.id !== optimisticMessageId && message.id !== optimisticRobotMessageId
-      )
-    }
   } catch (reason: any) {
     localMessages.value = localMessages.value.filter(
       (message) => message.id !== optimisticMessageId && message.id !== optimisticRobotMessageId
