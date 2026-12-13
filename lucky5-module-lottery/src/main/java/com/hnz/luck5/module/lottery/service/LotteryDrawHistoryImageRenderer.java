@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 @Component
 public class LotteryDrawHistoryImageRenderer {
 
+    private static final String BODY_TEXT_COLOR = "#000000";
+
     private static final Pattern LEGACY_TEXT = Pattern.compile(
             "<text x=\"(14|71|158|195|232|269|306)\" y=\"(\\d+)\"[^>]*>([^<]*)</text>");
     private static final Pattern CARD_TEXT = Pattern.compile(
@@ -27,15 +29,18 @@ public class LotteryDrawHistoryImageRenderer {
 
     /** Replay saved old snapshots in the selected card style without changing their numbers or times. */
     public static String completeSnapshot(String image) {
-        if (image == null || image.contains("data-draw-format=\"10\"")
+        if (image == null || image.contains("data-draw-format=\"12\"")
                 || !image.startsWith("<svg ") || !image.contains("width=\"381\" height=\"661\"")) {
             return image;
         }
-        boolean card = image.contains("data-draw-format=\"3\"") || image.contains("data-draw-format=\"4\"")
+        boolean legacyCoordinates = image.contains("<text x=\"14\" y=\"72\"");
+        boolean card = !legacyCoordinates && (image.contains("data-draw-format=\"3\"") || image.contains("data-draw-format=\"4\"")
                 || image.contains("data-draw-format=\"5\"") || image.contains("data-draw-format=\"6\"")
                 || image.contains("data-draw-format=\"7\"")
                 || image.contains("data-draw-format=\"8\"")
-                || image.contains("data-draw-format=\"9\"");
+                || image.contains("data-draw-format=\"9\"")
+                || image.contains("data-draw-format=\"10\"")
+                || image.contains("data-draw-format=\"11\""));
         Map<Integer, LegacyRow> legacyRows = new TreeMap<>();
         Matcher matcher = (card ? CARD_TEXT : LEGACY_TEXT).matcher(image);
         while (matcher.find()) {
@@ -71,7 +76,7 @@ public class LotteryDrawHistoryImageRenderer {
 
     private static String renderCard(List<Row> history) {
         StringBuilder svg = new StringBuilder(10000);
-        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" data-draw-format=\"10\" width=\"381\" height=\"661\" viewBox=\"0 0 381 661\">")
+        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" data-draw-format=\"12\" width=\"381\" height=\"661\" viewBox=\"0 0 381 661\">")
                 .append("<defs>")
                 .append("<linearGradient id=\"panel\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">")
                 .append("<stop offset=\"0\" stop-color=\"#edf8ff\"/><stop offset=\"0.52\" stop-color=\"#cfeaff\"/><stop offset=\"1\" stop-color=\"#a9d9fb\"/>")
@@ -91,7 +96,8 @@ public class LotteryDrawHistoryImageRenderer {
                 .append("<path d=\"M238 9h131v17c-30 8-64 2-94-3-16-3-27-2-37 1z\" fill=\"#4b9deb\" opacity=\"0.3\"/>");
         centerLabel(svg, 51, 33, "次数", "#ffffff", 16);
         centerLabel(svg, 114, 33, "时间", "#ffffff", 16);
-        centerLabel(svg, 248, 33, "VIP入住房号", "#ffffff", 15);
+        centerLabel(svg, 248, 33, "幸运房号", "#ffffff", 15);
+        centerLabel(svg, 345, 33, "和值", "#ffffff", 15);
         for (int index = 0; index < 15; index++) {
             int rowTop = 51 + index * 40;
             svg.append("<rect x=\"12\" y=\"").append(rowTop)
@@ -100,8 +106,8 @@ public class LotteryDrawHistoryImageRenderer {
             Row row = history.get(index);
             int baseline = rowTop + 23;
             String period = row.period() == null ? "" : row.period();
-            label(svg, 25, baseline, period.substring(Math.max(0, period.length() - 3)), "#153b60", 17, true);
-            label(svg, 88, baseline, row.time(), "#153b60", 16, true);
+            label(svg, 25, baseline, period.substring(Math.max(0, period.length() - 3)), BODY_TEXT_COLOR, 17, true);
+            label(svg, 88, baseline, row.time(), BODY_TEXT_COLOR, 16, true);
             String result = row.result() == null ? "" : row.result().replaceAll("\\D", "");
             if (result.length() != 5) continue;
             for (int digit = 0; digit < 5; digit++) {
@@ -109,10 +115,10 @@ public class LotteryDrawHistoryImageRenderer {
                 svg.append("<rect x=\"").append(x).append("\" y=\"").append(rowTop + 6)
                         .append("\" width=\"22\" height=\"24\" rx=\"5\" fill=\"url(#tile)\" stroke=\"#ffffff\" stroke-opacity=\"0.8\"/>");
                 centerLabel(svg, x + 11, baseline, String.valueOf(result.charAt(digit)),
-                        digitColor(result.charAt(digit)), 17);
+                        BODY_TEXT_COLOR, 17);
             }
-            svg.append("<path d=\"M333 ").append(rowTop + 18).append("l5 5 11-14\" fill=\"none\" stroke=\"#e00018\"")
-                    .append(" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>");
+            int sum = result.chars().map(character -> character - '0').sum();
+            centerLabel(svg, 345, baseline, String.valueOf(sum), BODY_TEXT_COLOR, 16);
         }
         return svg.append("</svg>").toString();
     }
@@ -131,16 +137,6 @@ public class LotteryDrawHistoryImageRenderer {
                 .append("\" font-size=\"").append(size)
                 .append("\" font-weight=\"700\" font-family=\"Arial,Microsoft YaHei,sans-serif\">")
                 .append(escape(text)).append("</text>");
-    }
-
-    private static String digitColor(char digit) {
-        return switch (digit) {
-            case '1' -> "#8d3299";
-            case '6' -> "#ff4f82";
-            case '8' -> "#409eff";
-            case '9' -> "#10c957";
-            default -> "#214a70";
-        };
     }
 
     private static String escape(String text) {

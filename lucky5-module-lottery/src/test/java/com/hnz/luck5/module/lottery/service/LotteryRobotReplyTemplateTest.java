@@ -34,9 +34,8 @@ class LotteryRobotReplyTemplateTest {
 
     @Test
     void shouldFormatFlowAndFlowRebateLikeReferenceRoom() {
-        assertThat(template.flow("阿杰", new BigDecimal("420"), new BigDecimal("400"),
-                new BigDecimal("20")))
-                .isEqualTo("@阿杰\n累计流水：420.00\n普通流水：400.00");
+        assertThat(template.flow("阿杰", new BigDecimal("420")))
+                .isEqualTo("@阿杰\n累计流水：420.00");
         assertThat(template.flowRebate("阿杰", new BigDecimal("100"), new BigDecimal("20"),
                 new BigDecimal("1"), new BigDecimal("0.4"), new BigDecimal("11866.4")))
                 .isEqualTo("@阿杰\n可返：120.00\n普通：100.00\n已回：1.40\n\n目前：11866.40");

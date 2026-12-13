@@ -640,7 +640,7 @@ public class LotteryServiceImpl implements LotteryService {
         boolean drawResult = DRAW_RESULT_COMMANDS.contains(value(item.getCommandType(), ""));
         List<Map<String, Object>> rows = new ArrayList<>(2);
         if (StrUtil.isNotBlank(item.getReply()) || drawResult) {
-            rows.add(map("id", "robot-" + item.getId(), "sender", "赏金机器人", "sourceMember", sourceMember,
+            rows.add(map("id", "robot-" + item.getId(), "sender", "皇冠机器人", "sourceMember", sourceMember,
                     "period", value(item.getPeriod(), ""), "content", roomRobotReply(item), "kind", "robot",
                     "commandType", value(item.getCommandType(), ""), "drawImage", "",
                     "time", date(value(item.getProcessedAt(), item.getCreateTime()))));
@@ -1856,7 +1856,8 @@ public class LotteryServiceImpl implements LotteryService {
         if (CHANNEL_WEB_GROUP.equals(channel) && !enabled("pullEnable", member.getUserId())) throw exception(ROOM_CLOSED);
 
         LotteryConfigDO config = requireConfig(member.getUserId());
-        boolean realMarketOrder = !TYPE_AUTO_PROXY.equals(orderType) && !bool(config.getBossMode());
+        boolean marketModePlayerOrder = !TYPE_AUTO_PROXY.equals(orderType) && !bool(config.getBossMode());
+        boolean realMarketOrder = marketModePlayerOrder && !bool(member.getEatEnabled());
         if (realMarketOrder) {
             requireRealMarketReady(member.getUserId(), config);
             lockOwnerFinance(member.getUserId());
@@ -1901,8 +1902,8 @@ public class LotteryServiceImpl implements LotteryService {
         order.setId(id());
         order.setUserId(member.getUserId());
         order.setPeriod(reqVO.getPeriod().trim());
-        List<BetItemDO> expandedMarketItems = realMarketOrder ? materializedBetItems(order, parsed) : List.of();
-        LotteryMarketRoutingService.CompactPlan marketPlan = realMarketOrder
+        List<BetItemDO> expandedMarketItems = marketModePlayerOrder ? materializedBetItems(order, parsed) : List.of();
+        LotteryMarketRoutingService.CompactPlan marketPlan = marketModePlayerOrder
                 ? marketRoutingService.planCompact(member.getUserId(), order.getPeriod(), member, expandedMarketItems)
                 : null;
         // Reject before allocating a sequence, debiting the member or creating an order when the amount that must
@@ -1937,7 +1938,8 @@ public class LotteryServiceImpl implements LotteryService {
                 : CHANNEL_WEB_PRIVATE.equals(channel) ? "私聊" : channel);
         order.setOrderType(orderType);
         order.setFollowId(followId);
-        order.setDeliveryMode(realMarketOrder ? "MARKET_ADAPTER" : "LOCAL_ONLY");
+        order.setDeliveryMode(realMarketOrder ? "MARKET_ADAPTER"
+                : marketModePlayerOrder ? "LOCAL_EAT" : "LOCAL_ONLY");
         order.setMarketStatus(realMarketOrder ? "PENDING" : "NOT_REQUIRED");
         order.setMarketOrderId("");
         order.setMarketError("");
@@ -1961,7 +1963,7 @@ public class LotteryServiceImpl implements LotteryService {
         insertBetItems(orderItems);
         long itemInsertElapsedMs = elapsedMillis(itemInsertStartedAt);
         long postInsertStartedAt = System.nanoTime();
-        if (realMarketOrder) {
+        if (marketModePlayerOrder) {
             LotteryMarketRoutingService.RoutingResult routing = marketRoutingService.persistCompact(
                     order.getId(), order.getPeriod(), marketPlan);
             order.setDeliveryMode(routing.deliveryMode());
@@ -4082,30 +4084,7 @@ public class LotteryServiceImpl implements LotteryService {
 
     private String flowReply(MemberDO member) {
         BigDecimal total = money(value(member.getTotalBet(), ZERO).max(ZERO));
-        BigDecimal dragon = ZERO;
-        if (total.signum() > 0 && enabled("dragonTigerSeparateRebate", member.getUserId())) {
-            List<OrderDO> orders = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(
-                    new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getUserId, member.getUserId())
-                            .eq(OrderDO::getMemberId, member.getId())
-                            .in(OrderDO::getStatus, "未开奖", "已中奖", "未中奖")
-                            .and(query -> query.isNull(OrderDO::getOrderType)
-                                    .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))));
-            LocalDateTime clearedAt = member.getFlowClearedAt();
-            List<String> ids = orders.stream()
-                    .filter(order -> clearedAt == null || order.getCreateTime() == null
-                            || !order.getCreateTime().isBefore(clearedAt))
-                    .map(OrderDO::getId).toList();
-            if (!ids.isEmpty()) {
-                List<BetItemDO> items = DataPermissionUtils.executeIgnore(() -> betItemMapper.selectList(
-                        new LambdaQueryWrapper<BetItemDO>().eq(BetItemDO::getUserId, member.getUserId())
-                                .in(BetItemDO::getOrderId, ids)));
-                dragon = money(itemsByOrderWithExpandedSnapshots(items).values().stream().flatMap(List::stream)
-                        .filter(item -> "龙虎".equals(item.getPlay()))
-                        .map(item -> value(item.getAmount(), ZERO))
-                        .reduce(ZERO, BigDecimal::add)).min(total);
-            }
-        }
-        return robotReplyTemplate.flow(member.getName(), total, total.subtract(dragon), dragon);
+        return robotReplyTemplate.flow(member.getName(), total);
     }
 
     private String flowRebateReply(MemberDO member, String actor) {
@@ -4166,8 +4145,21 @@ public class LotteryServiceImpl implements LotteryService {
                 insertRebateAmountRecord(amountRecordId, puller, pullerAmount, remark, actor);
             }
         }
+        resetAccumulatedFlow(member);
         return robotReplyTemplate.flowRebate(member.getName(), rebate.pendingNormalBet(),
                 rebate.pendingDragonBet(), rebate.normalAmount(), rebate.dragonAmount(), member.getBalance());
+    }
+
+    private void resetAccumulatedFlow(MemberDO member) {
+        int version = value(member.getVersion(), 0);
+        int updated = memberMapper.update(null, new LambdaUpdateWrapper<MemberDO>()
+                .eq(MemberDO::getId, member.getId()).eq(MemberDO::getUserId, member.getUserId())
+                .eq(MemberDO::getVersion, version)
+                .set(MemberDO::getTotalBet, ZERO)
+                .set(MemberDO::getVersion, version + 1));
+        if (updated != 1) throw exception(BET_STATE_CHANGED);
+        member.setTotalBet(ZERO);
+        member.setVersion(version + 1);
     }
 
     private MessageDO saveCommandMessage(MemberDO member, LotteryReqVO.IncomingMessage reqVO, String type, String reply) {

@@ -4,7 +4,6 @@ import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.BetItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MarketRouteItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
-import com.hnz.luck5.module.lottery.dal.mysql.ChimaConfigMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.MarketRouteItemMapper;
 import cn.hutool.json.JSONUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +24,6 @@ import static org.mockito.Mockito.*;
 
 class LotteryMarketRoutingServiceTest {
 
-    private final ChimaConfigMapper chimaConfigMapper = mock(ChimaConfigMapper.class);
     private final MarketRouteItemMapper routeItemMapper = mock(MarketRouteItemMapper.class);
     private final LotteryBatchInsertService batchInsertService = mock(LotteryBatchInsertService.class);
     private final LotteryMarketRoutingService service = new LotteryMarketRoutingService();
@@ -33,11 +31,9 @@ class LotteryMarketRoutingServiceTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
-        ReflectionTestUtils.setField(service, "chimaConfigMapper", chimaConfigMapper);
         ReflectionTestUtils.setField(service, "routeItemMapper", routeItemMapper);
         ReflectionTestUtils.setField(service, "routingPolicy", new LotteryMarketRoutingPolicy());
         ReflectionTestUtils.setField(service, "batchInsertService", batchInsertService);
-        when(chimaConfigMapper.selectOne(any())).thenReturn(null);
         when(routeItemMapper.selectList(any())).thenReturn(List.of());
     }
 
@@ -86,7 +82,25 @@ class LotteryMarketRoutingServiceTest {
                 member, List.of(item));
         service.persistCompact("order-1", "20260811266", plan);
 
-        verify(routeItemMapper, times(1)).selectList(any());
+        verify(routeItemMapper, never()).selectList(any());
+        verify(batchInsertService).insertMarketRoutes(eq(1L), any());
+    }
+
+    @Test
+    void eatMemberPersistsAFullLocalRouteWithoutConsultingQuotaConfiguration() {
+        MemberDO member = new MemberDO();
+        member.setEatEnabled(true);
+        BetItemDO item = item("二定位", "12XX");
+        item.setAmount(new BigDecimal("9.00"));
+        item.setOdds(new BigDecimal("96"));
+
+        LotteryMarketRoutingService.RoutingResult result = service.prepareCompact(142L, "order-local",
+                "20260811266", member, List.of(item));
+
+        assertThat(result.localAmount()).isEqualByComparingTo("9.00");
+        assertThat(result.marketAmount()).isEqualByComparingTo("0.00");
+        assertThat(result.deliveryMode()).isEqualTo("LOCAL_EAT");
+        assertThat(result.marketStatus()).isEqualTo("NOT_REQUIRED");
         verify(batchInsertService).insertMarketRoutes(eq(1L), any());
     }
 

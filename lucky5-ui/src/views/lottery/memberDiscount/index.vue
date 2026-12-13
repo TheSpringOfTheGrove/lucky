@@ -91,7 +91,7 @@ const playerTotal = computed(() =>
   realMembers.value.reduce((sum, row) => sum + (!row.eatEnabled ? ownRebate(row) : 0), 0)
 )
 const totalRebate = computed(() => normalTotal.value + dragonTotal.value + pullerTotal.value)
-const rateOptions = Array.from({ length: 101 }, (_, index) => Number((index / 10).toFixed(1)))
+const rateOptions = Array.from({ length: 19 }, (_, index) => Number((1 + index * 0.5).toFixed(1)))
 const rebuildList = () => {
   listVersion.value += 1
 }

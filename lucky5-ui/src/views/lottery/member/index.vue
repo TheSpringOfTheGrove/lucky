@@ -750,7 +750,7 @@ onBeforeUnmount(stopMemberRefresh)
 
 <style scoped>
 .lucky-member-total {
-  color: #00f;
+  color: #1f5f9c;
 }
 
 .legacy-list-box :deep(.el-card__body) {
@@ -784,23 +784,23 @@ onBeforeUnmount(stopMemberRefresh)
 }
 
 .member-toolbar__add {
-  background: #00c0ef !important;
-  border-color: #00acd6 !important;
+  background: #1f6f9f !important;
+  border-color: #185a82 !important;
 }
 
 .member-toolbar__delete {
-  background: #dd4b39 !important;
-  border-color: #d73925 !important;
+  background: #b52b27 !important;
+  border-color: #94221f !important;
 }
 
 .member-toolbar__add:hover,
 .member-toolbar__add:focus-visible {
-  background: #00acd6 !important;
+  background: #185a82 !important;
 }
 
 .member-toolbar__delete:hover,
 .member-toolbar__delete:focus-visible {
-  background: #d73925 !important;
+  background: #94221f !important;
 }
 
 .member-summary {
@@ -808,8 +808,9 @@ onBeforeUnmount(stopMemberRefresh)
   flex: 0 1 auto;
   min-width: 0;
   overflow-x: visible;
-  color: #00f;
+  color: #1f5f9c;
   font-size: 14px;
+  font-weight: 700;
   line-height: 34px;
   white-space: nowrap;
   align-items: center;
@@ -818,6 +819,10 @@ onBeforeUnmount(stopMemberRefresh)
 
 .member-summary__separator {
   color: #333;
+}
+
+.member-summary .lucky-danger {
+  color: #b52b27;
 }
 
 .member-search {
@@ -875,8 +880,8 @@ onBeforeUnmount(stopMemberRefresh)
   margin: 0;
   color: #fff !important;
   font-size: 16px;
-  background: #3c8dbc !important;
-  border-color: #367fa9 !important;
+  background: #1f6f9f !important;
+  border-color: #185a82 !important;
   border-radius: 4px;
   box-shadow: inset 0 -3px 0 rgb(0 0 0 / 28%);
   -webkit-text-fill-color: #fff;
@@ -888,20 +893,20 @@ onBeforeUnmount(stopMemberRefresh)
 }
 
 .member-row-actions :deep(.el-button--danger) {
-  background: #dd4b39 !important;
-  border-color: #d73925 !important;
+  background: #b52b27 !important;
+  border-color: #94221f !important;
 }
 
 .member-row-actions :deep(.el-button:hover),
 .member-row-actions :deep(.el-button:focus-visible) {
-  background: #367fa9 !important;
-  border-color: #2e6f8f !important;
+  background: #185a82 !important;
+  border-color: #134863 !important;
 }
 
 .member-row-actions :deep(.el-button--danger:hover),
 .member-row-actions :deep(.el-button--danger:focus-visible) {
-  background: #d73925 !important;
-  border-color: #c9301f !important;
+  background: #94221f !important;
+  border-color: #781b19 !important;
 }
 
 .member-identity--mobile {
@@ -1093,13 +1098,14 @@ onBeforeUnmount(stopMemberRefresh)
   }
 
   .member-summary > span:not(.member-summary__separator) {
-    color: #3c8dbc;
+    color: #1f5f9c;
+    font-weight: 700;
   }
 
   .member-summary > span.member-summary__real-balance,
   .member-summary > span.member-summary__real-bet,
   .member-summary > span.member-summary__real-profit {
-    color: #dd4b39;
+    color: #b52b27;
   }
 
   .member-summary__total-balance {

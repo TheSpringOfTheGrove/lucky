@@ -22,6 +22,21 @@ const hasResult = computed(() => (props.draw?.numbers || []).length === 5)
 const displayNumbers = computed(() =>
   hasResult.value ? props.draw!.numbers : ['', '', '', '', '']
 )
+const sizeLabels = computed(() =>
+  displayNumbers.value.map((number) =>
+    number === '' ? '' : Number(number) >= 5 ? '大' : '小'
+  )
+)
+const parityLabels = computed(() =>
+  displayNumbers.value.map((number) =>
+    number === '' ? '' : Number(number) % 2 === 0 ? '双' : '单'
+  )
+)
+const resultSum = computed(() =>
+  hasResult.value
+    ? displayNumbers.value.reduce((sum, number) => sum + Number(number), 0)
+    : ''
+)
 let drawing = false
 let context: CanvasRenderingContext2D | null = null
 let lastPoint: { x: number; y: number } | null = null
@@ -54,7 +69,7 @@ const resetCover = async () => {
   context.font = '700 28px "Microsoft YaHei", Arial, sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillText('刮开涂层，最后一舞', rect.width / 2, rect.height / 2)
+  context.fillText('刮开涂层，祝您好运', rect.width / 2, rect.height / 2)
   context.globalCompositeOperation = 'destination-out'
   context.lineCap = 'round'
   context.lineJoin = 'round'
@@ -105,11 +120,25 @@ watch(
       <h2>第 {{ resultPeriod }} 期</h2>
 
       <div class="scratch-stage" :class="{ 'is-empty': !hasResult }">
-        <div class="scratch-numbers">
-          <span v-for="(number, index) in displayNumbers" :key="`${number}-${index}`">
-            {{ number }}
-          </span>
+        <div class="scratch-result-grid">
+          <div
+            v-for="(number, index) in displayNumbers"
+            :key="`${number}-${index}`"
+            class="scratch-result-column"
+          >
+            <span class="scratch-attribute scratch-attribute--parity">
+              {{ parityLabels[index] }}
+            </span>
+            <span class="scratch-number">{{ number }}</span>
+            <span
+              class="scratch-attribute scratch-attribute--size"
+              :class="sizeLabels[index] === '大' ? 'is-big' : 'is-small'"
+            >
+              {{ sizeLabels[index] }}
+            </span>
+          </div>
         </div>
+        <div class="scratch-sum">和值 <strong>{{ resultSum }}</strong></div>
         <canvas
           ref="canvasRef"
           aria-label="刮奖覆盖层"
@@ -173,32 +202,76 @@ watch(
 
 .scratch-stage {
   position: relative;
-  width: 300px;
-  height: 150px;
+  width: 100%;
+  height: 190px;
+  max-width: 300px;
   margin: 20px auto;
+  overflow: hidden;
   background: #fff;
+  border-radius: 22px;
   aspect-ratio: auto;
 }
 
-.scratch-numbers {
+.scratch-result-grid {
   position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  inset: 18px 10px 34px;
 }
 
-.scratch-numbers span {
+.scratch-result-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.scratch-attribute,
+.scratch-number {
   display: grid;
-  width: 44px;
-  max-width: none;
+  font-weight: 700;
   color: #fff;
-  background: #cd665d;
   border-radius: 50%;
   aspect-ratio: 1;
   place-items: center;
+}
+
+.scratch-attribute {
+  width: 34px;
+  font-size: 14px;
+}
+
+.scratch-attribute--size.is-big {
+  background: #f18c99;
+}
+
+.scratch-attribute--size.is-small {
+  background: #65abe3;
+}
+
+.scratch-number {
+  width: 46px;
   font-size: 16px;
+  background: #ca6f5d;
+}
+
+.scratch-attribute--parity {
+  background: #ed8b55;
+}
+
+.scratch-sum {
+  position: absolute;
+  right: 18px;
+  bottom: 3px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #75275d;
+}
+
+.scratch-sum strong {
+  margin-left: 4px;
+  font-size: 20px;
 }
 
 .scratch-stage canvas {
@@ -223,11 +296,11 @@ watch(
   width: 100%;
   height: 40px;
   margin-top: 20px;
+  font-size: 16px;
   color: #fff;
+  cursor: pointer;
   border: 0;
   border-radius: 5px;
-  font-size: 16px;
-  cursor: pointer;
 }
 
 .scratch-refresh {
@@ -241,8 +314,8 @@ watch(
 .scratch-auto {
   display: block;
   margin-top: 20px;
-  color: #333;
   font-size: 14px;
+  color: #333;
 }
 
 .scratch-auto input {
@@ -252,7 +325,7 @@ watch(
   vertical-align: middle;
 }
 
-@media (max-width: 420px) {
+@media (width <= 420px) {
   .scratch-mask {
     padding: 18px;
   }
@@ -261,8 +334,8 @@ watch(
     padding: 26px 18px 22px;
   }
 
-  .scratch-numbers {
-    gap: 6px;
+  .scratch-result-grid {
+    gap: 3px;
   }
 }
 </style>

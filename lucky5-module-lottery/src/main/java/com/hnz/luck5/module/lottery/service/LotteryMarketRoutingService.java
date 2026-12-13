@@ -10,10 +10,8 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.hnz.luck5.framework.datapermission.core.util.DataPermissionUtils;
 import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.BetItemDO;
-import com.hnz.luck5.module.lottery.dal.dataobject.ChimaConfigDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MarketRouteItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
-import com.hnz.luck5.module.lottery.dal.mysql.ChimaConfigMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.MarketRouteItemMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -38,22 +36,17 @@ public class LotteryMarketRoutingService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private static final String COMPACT_ROUTE_PLAY = "JSON快照";
     private static final int COMPACT_ROUTE_VERSION = 1;
-    @Resource private ChimaConfigMapper chimaConfigMapper;
     @Resource private MarketRouteItemMapper routeItemMapper;
     @Resource private LotteryMarketRoutingPolicy routingPolicy;
     @Resource private LotteryBatchInsertService batchInsertService;
 
-    /**
-     * Calculates the amount that would actually be sent to the external market without persisting an order route.
-     * The caller holds the owner finance row lock, so the retained-cap snapshot used here remains stable until the
-     * matching {@link #prepare(Long, String, String, MemberDO, List)} call completes.
-     */
+    /** Calculates the amount sent to the external market from the member's whole-order eat setting. */
     public BigDecimal previewMarketAmount(Long userId, String period, MemberDO member, List<BetItemDO> items) {
-        return allocationPlan(userId, period, member, items).marketTotal();
+        return allocationPlan(member, items).marketTotal();
     }
 
     public RoutingResult prepare(Long userId, String orderId, String period, MemberDO member, List<BetItemDO> items) {
-        AllocationPlan plan = allocationPlan(userId, period, member, items);
+        AllocationPlan plan = allocationPlan(member, items);
         List<LotteryMarketRoutingPolicy.Allocation> allocations = plan.allocations();
         BigDecimal localTotal = plan.localTotal();
         BigDecimal marketTotal = plan.marketTotal();
@@ -101,7 +94,7 @@ public class LotteryMarketRoutingService {
 
     /** Plan and validate the entire external route before the caller changes any balance or order state. */
     public CompactPlan planCompact(Long userId, String period, MemberDO member, List<BetItemDO> expandedItems) {
-        AllocationPlan plan = allocationPlan(userId, period, member, expandedItems);
+        AllocationPlan plan = allocationPlan(member, expandedItems);
         return new CompactPlan(userId, List.copyOf(plan.allocations()), plan.localTotal(), plan.marketTotal());
     }
 
@@ -214,28 +207,8 @@ public class LotteryMarketRoutingService {
                 ? money(allocations.get(0).item().getOdds()) : ZERO;
     }
 
-    private AllocationPlan allocationPlan(Long userId, String period, MemberDO member, List<BetItemDO> items) {
-        ChimaConfigDO config = DataPermissionUtils.executeIgnore(() -> chimaConfigMapper.selectOne(
-                new LambdaQueryWrapper<ChimaConfigDO>().eq(ChimaConfigDO::getUserId, userId).last("LIMIT 1")));
-        List<MarketRouteItemDO> existing = DataPermissionUtils.executeIgnore(() -> routeItemMapper.selectList(
-                new LambdaQueryWrapper<MarketRouteItemDO>().eq(MarketRouteItemDO::getUserId, userId)
-                        .eq(MarketRouteItemDO::getPeriod, period)
-                        .notIn(MarketRouteItemDO::getStatus, "CANCELLED", "FAILED", "REFUNDED")));
-        Map<String, BigDecimal> retained = new HashMap<>();
-        existing.forEach(item -> {
-            if (!isCompactRoute(item)) {
-                retained.merge(item.getPlay(), money(item.getLocalAmount()), BigDecimal::add);
-                return;
-            }
-            JSONArray routes = JSONUtil.parseObj(item.getSnapshotJson()).getJSONArray("routes");
-            if (routes == null) return;
-            for (Object value : routes) {
-                JSONObject route = JSONUtil.parseObj(value);
-                retained.merge(route.getStr("play"), money(route.getBigDecimal("localAmount")), BigDecimal::add);
-            }
-        });
-
-        List<LotteryMarketRoutingPolicy.Allocation> allocations = routingPolicy.allocate(member, config, items, retained);
+    private AllocationPlan allocationPlan(MemberDO member, List<BetItemDO> items) {
+        List<LotteryMarketRoutingPolicy.Allocation> allocations = routingPolicy.allocate(member, items);
         for (LotteryMarketRoutingPolicy.Allocation allocation : allocations) {
             if (allocation.marketAmount().signum() > 0 && !supportsMarket(allocation.item())) {
                 throw exception(MARKET_PLAY_UNSUPPORTED, allocation.item().getPlay(), allocation.item().getSelection());

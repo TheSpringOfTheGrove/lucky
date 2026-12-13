@@ -61,9 +61,8 @@ public class LotteryRobotReplyTemplate {
         return "@" + memberName + "\n盈亏：" + number(profitLoss);
     }
 
-    public String flow(String memberName, BigDecimal total, BigDecimal normal, BigDecimal dragon) {
-        return "@" + memberName + "\n累计流水：" + fixed(total, 2)
-                + "\n普通流水：" + fixed(normal, 2);
+    public String flow(String memberName, BigDecimal total) {
+        return "@" + memberName + "\n累计流水：" + fixed(total, 2);
     }
 
     public String flowRebate(String memberName, BigDecimal pendingNormal, BigDecimal pendingDragon,
