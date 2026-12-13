@@ -32,6 +32,8 @@ public class LotteryBettingService {
     private static final String FIVE_POSITION_TWO_ODD_CODE = "regex5d2";
     private static final String POSITION_LABELS = "头千百十尾个五";
     private static final String AMOUNT_VALUE_PATTERN = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
+    private static final Pattern LEGACY_EXPRESSION_CHARACTERS = Pattern.compile(
+            "^[0-9X+\\-。头千百十尾个五倒定合含除取现配一二三四两字位走上奖数组值范围排复式全转乘号位置兄弟重复对大小单双龙虎和]+$");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -313,10 +315,15 @@ public class LotteryBettingService {
     private DocBase parseDocumentBase(String expression) {
         Matcher implicitUpper = Pattern.compile("^([0-9]+)上奖(?:(\\d+)组)?$").matcher(expression);
         if (implicitUpper.matches()) {
+            String upperDigits = implicitUpper.group(1);
+            if (implicitUpper.group(2) == null && upperDigits.length() == 1) {
+                return new DocBase(singleDigitUpperPrizeSelections(upperDigits.charAt(0)),
+                        "二定位", "regex2d", expression.length());
+            }
             int requested = implicitUpper.group(2) == null ? 40 : Integer.parseInt(implicitUpper.group(2));
             if (requested <= 0) throw exception(BET_CONTENT_INVALID);
             List<String> selections = fullFixedSpace(4).stream()
-                    .filter(value -> matchesUpperPrizeInventory(value, Set.of(), implicitUpper.group(1)))
+                    .filter(value -> matchesUpperPrizeInventory(value, Set.of(), upperDigits))
                     .sorted()
                     .limit(requested)
                     .toList();
@@ -550,6 +557,15 @@ public class LotteryBettingService {
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
     }
 
+    private List<String> singleDigitUpperPrizeSelections(char upperDigit) {
+        List<String> selections = new ArrayList<>(40);
+        for (char digit : DIGITS.toCharArray()) selections.add("" + upperDigit + digit + "XX");
+        for (char digit : DIGITS.toCharArray()) selections.add("X" + upperDigit + digit + "X");
+        for (char digit : DIGITS.toCharArray()) selections.add("XX" + upperDigit + digit);
+        for (char digit : DIGITS.toCharArray()) selections.add("" + digit + "XX" + upperDigit);
+        return selections;
+    }
+
     /**
      * A position sum filter also identifies the positions that must exist in an implicit positioning command.
      * For example, {@code 千1个2千百合3十个合4} is a four-position command: the unlisted 百、十 positions
@@ -644,7 +660,7 @@ public class LotteryBettingService {
                 // "除双双重" is prematurely consumed as "除双双" and leaves an invalid "重".
                 Pattern.compile("^(取|除)(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)"),
                 Pattern.compile("^(取|除)[大小单双X]{2,5}"),
-                Pattern.compile("^(取|除)四[大小]"),
+                Pattern.compile("^(取|除)(?:四|全)[大小单双]"),
                 Pattern.compile("^(取|除)乘号位置(?:千|百|十|个|五)+"),
                 Pattern.compile("^(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)"));
         String remaining = filters;
@@ -755,6 +771,9 @@ public class LotteryBettingService {
         if (!amountMatcher.find()) return List.of();
         String expression = content.substring(0, amountMatcher.start());
         if (!Pattern.compile("[头千百十尾个倒定合含除取现配]").matcher(expression).find()) return List.of();
+        if (!LEGACY_EXPRESSION_CHARACTERS.matcher(expression).matches()) {
+            throw exception(BET_CONTENT_INVALID);
+        }
         BigDecimal amount = amount(amountMatcher.group(1));
 
         // A pool following 走/移/取 must never be silently ignored and replaced with 0-9.
@@ -912,6 +931,12 @@ public class LotteryBettingService {
                     amount, odd.getRate(), content.length());
         }
 
+        if (rotatedFixed == null && Pattern.compile("[倒配]").matcher(expression).find()) {
+            // Structural keywords must be consumed by one of the explicit grammars above. Letting an
+            // incomplete reverse/pool expression reach the generic position parser can silently ignore
+            // its base and produce a plausible but unrelated bet count.
+            throw exception(BET_CONTENT_INVALID);
+        }
         int count = rotatedFixed == null ? detectFixedCount(expression) : rotatedFixed.count();
         OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
         List<String> selections = rotatedFixed == null
