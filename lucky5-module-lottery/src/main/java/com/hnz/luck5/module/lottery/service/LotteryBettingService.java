@@ -1202,13 +1202,25 @@ public class LotteryBettingService {
             }));
         }
 
-        Matcher sumMatcher = Pattern.compile("(取|除)?((?:头|千|百|十|尾|个|五){1,5})合([0-9]+)").matcher(expression);
+        Matcher sumMatcher = Pattern.compile("(取|除)?((?:头|千|百|十|尾|个|五){1,5})合([0-9]+)")
+                .matcher(expression);
+        String sumAction = null;
+        int previousSumEnd = -1;
+        List<PositionSumRule> sumGroup = new ArrayList<>();
         while (sumMatcher.find()) {
-            boolean take = !"除".equals(sumMatcher.group(1));
-            Set<Integer> positions = positionIndexes(sumMatcher.group(2));
-            Set<Character> allowed = chars(sumMatcher.group(3));
-            result.removeIf(value -> matchesPositionSum(value, positions, allowed) != take);
+            String explicitAction = sumMatcher.group(1);
+            boolean separated = previousSumEnd >= 0 && sumMatcher.start() != previousSumEnd;
+            if (!sumGroup.isEmpty() && (explicitAction != null || separated)) {
+                applyPositionSumGroup(result, sumAction, sumGroup);
+                sumGroup.clear();
+                sumAction = null;
+            }
+            if (explicitAction != null) sumAction = explicitAction;
+            if (sumAction == null) sumAction = "取";
+            sumGroup.add(new PositionSumRule(positionIndexes(sumMatcher.group(2)), chars(sumMatcher.group(3))));
+            previousSumEnd = sumMatcher.end();
         }
+        if (!sumGroup.isEmpty()) applyPositionSumGroup(result, sumAction, sumGroup);
         Matcher twoSum = Pattern.compile("(取|除)?(?:两|二)数合([0-9]+)").matcher(expression);
         while (twoSum.find()) {
             boolean take = !"除".equals(twoSum.group(1));
@@ -1427,6 +1439,12 @@ public class LotteryBettingService {
             sum += digit - '0';
         }
         return allowed.contains((char) ('0' + sum % 10));
+    }
+
+    private void applyPositionSumGroup(List<String> values, String action, List<PositionSumRule> rules) {
+        boolean take = !"除".equals(action);
+        values.removeIf(value -> rules.stream()
+                .allMatch(rule -> matchesPositionSum(value, rule.positions(), rule.allowed())) != take);
     }
 
     private boolean matchesUpperPrizeInventory(String value, Set<Integer> constrained, String upperDigits) {
@@ -1981,5 +1999,8 @@ public class LotteryBettingService {
     }
 
     private record RotatedFixed(List<Set<Character>> pools, int count, boolean exclude) {
+    }
+
+    private record PositionSumRule(Set<Integer> positions, Set<Character> allowed) {
     }
 }

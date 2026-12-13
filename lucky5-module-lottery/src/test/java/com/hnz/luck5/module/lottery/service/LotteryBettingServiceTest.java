@@ -177,6 +177,19 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsImplicitReverseFourFixedModeBeforeCompoundFilters() {
+        String command = "8122334455667789900全倒千百个合123456780除千百合56789"
+                + "百十合56789千十合56789十个合56789四定两数合13579三数合56789"
+                + "取值7值29含0123456除对数10各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(5_751)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
+    }
+
+    @Test
     void parsesBasicConfiguredAndPositionBets() {
         assertThat(service.parse("大100 单50", odds)).hasSize(2);
         assertThat(service.parse("大单各100", odds)).hasSize(2);
