@@ -156,6 +156,27 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void rejectsAmbiguousLegacyStructureInsteadOfFallingBackToPositionParsing() {
+        String misplacedMode = "8122334455667789900全倒配14769配25803配12345678配12465780"
+                + "千百个合123456780除千百合56789百十合56789千十合56789十个合56789"
+                + "四定两数合13579三数合56789取值7值29含0123456除对数10各0.1";
+
+        assertThatThrownBy(() -> service.parse(misplacedMode, odds)).hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("配12配34错误四定各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("千12百34四定配56各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("123倒错误四定各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("配12配34四定错误各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("123倒四定错误各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("123走456三定错误各1", odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
     void parsesBasicConfiguredAndPositionBets() {
         assertThat(service.parse("大100 单50", odds)).hasSize(2);
         assertThat(service.parse("大单各100", odds)).hasSize(2);
@@ -665,8 +686,19 @@ class LotteryBettingServiceTest {
     void supportsReferenceRoomUpperPrizeAliasesAndRequestedGroups() {
         assertThat(service.parse("000上奖四字定除两兄弟各1", odds)).hasSize(29);
         assertThat(service.parse("四定01上奖各1", odds)).hasSize(974);
-        assertThat(service.parse("6上奖各1", odds)).hasSize(40);
-        assertThat(service.parse("8上奖114组各1", odds)).hasSize(114);
+        assertThat(service.parse("1上奖各1", odds)).hasSize(40)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("二定位");
+                    assertThat(item.odds()).isEqualByComparingTo("96");
+                })
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .containsExactlyInAnyOrder(
+                        "10XX", "11XX", "12XX", "13XX", "14XX", "15XX", "16XX", "17XX", "18XX", "19XX",
+                        "X10X", "X11X", "X12X", "X13X", "X14X", "X15X", "X16X", "X17X", "X18X", "X19X",
+                        "XX10", "XX11", "XX12", "XX13", "XX14", "XX15", "XX16", "XX17", "XX18", "XX19",
+                        "0XX1", "1XX1", "2XX1", "3XX1", "4XX1", "5XX1", "6XX1", "7XX1", "8XX1", "9XX1");
+        assertThat(service.parse("8上奖114组各1", odds)).hasSize(114)
+                .allSatisfy(item -> assertThat(item.play()).isEqualTo("四定位"));
         assertThat(service.parse("两定上奖7全倒1579各1", odds)).hasSize(36);
         assertThat(service.parse("两定上奖5全倒35179各1", odds)).hasSize(48);
     }
@@ -971,6 +1003,25 @@ class LotteryBettingServiceTest {
         assertThat(service.parse(customerCommand, odds))
                 .hasSize(5_475)
                 .containsExactlyElementsOf(service.parse(explicitCustomerCommand, odds));
+    }
+
+    @Test
+    void supportsAllAttributeFiltersAfterImplicitFourPositionSumCommand() {
+        String prefix = "千1234567890个1234567890两数合246三数合234567"
+                + "千百合1234567890十个合1234567890除双双重三重四重四兄弟";
+
+        assertThat(service.parse(prefix + "除全大各1", odds))
+                .hasSize(7_836)
+                .allSatisfy(item -> assertThat(item.selection()).doesNotMatch("[5-9]{4}"));
+        assertThat(service.parse(prefix + "除全小各1", odds))
+                .isNotEmpty()
+                .allSatisfy(item -> assertThat(item.selection()).doesNotMatch("[0-4]{4}"));
+        assertThat(service.parse(prefix + "除全单各1", odds))
+                .isNotEmpty()
+                .allSatisfy(item -> assertThat(item.selection()).doesNotMatch("[13579]{4}"));
+        assertThat(service.parse(prefix + "除全双各1", odds))
+                .isNotEmpty()
+                .allSatisfy(item -> assertThat(item.selection()).doesNotMatch("[02468]{4}"));
     }
 
     @Test
