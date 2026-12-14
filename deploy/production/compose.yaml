@@ -49,7 +49,7 @@ services:
         max-file: "5"
     environment:
       TZ: Asia/Shanghai
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms512m -Xmx1536m -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms512m -Xmx2048m -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom}
       MARKET_CREDENTIAL_KEY: ${MARKET_CREDENTIAL_KEY:?MARKET_CREDENTIAL_KEY is required}
     command:
       - --spring.profiles.active=local
