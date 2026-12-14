@@ -182,7 +182,8 @@ logging:
     com.hnz.luck5.module.infra.dal.mysql.file.FileConfigMapper: INFO # 配置 FileConfigMapper 的日志级别为 info
     com.hnz.luck5.module.pay.dal.mysql: debug
     com.hnz.luck5.module.pay.dal.mysql.notify.PayNotifyTaskMapper: INFO # 配置 PayNotifyTaskMapper 的日志级别为 info
-    com.hnz.luck5.module.system.dal.mysql: debug
+    # Token validation runs on every request; production-like local deployments must not emit every SQL statement.
+    com.hnz.luck5.module.system.dal.mysql: INFO
     com.hnz.luck5.module.system.dal.mysql.sms.SmsChannelMapper: INFO # 配置 SmsChannelMapper 的日志级别为 info
     com.hnz.luck5.module.tool.dal.mysql: debug
     com.hnz.luck5.module.member.dal.mysql: debug

@@ -56,8 +56,19 @@ public class LotteryRebateCalculator {
                 }
             }
         }
+        return calculateFromTotals(member, normalBet, dragonBet, rebateRecords);
+    }
+
+    public RebateResult calculateFromTotals(MemberDO member, BigDecimal normalBet, BigDecimal dragonBet,
+                                             List<RebateRecordDO> rebateRecords) {
+        if ("BOT".equalsIgnoreCase(member.getMemberType()) || Boolean.TRUE.equals(member.getAutoProxy())) {
+            return empty();
+        }
+        normalBet = money(value(normalBet));
+        dragonBet = money(value(dragonBet));
         BigDecimal usedNormalBet = ZERO;
         BigDecimal usedDragonBet = ZERO;
+        LocalDateTime clearedAt = member.getFlowClearedAt();
         for (RebateRecordDO record : rebateRecords) {
             if (!member.getId().equals(record.getMemberId()) || beforeClear(record.getCreateTime(), clearedAt)) {
                 continue;

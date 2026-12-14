@@ -48,7 +48,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms512m -Xmx2048m -Djava.security.egd=file:/dev/./urandom}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms512m -Xmx2048m -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom}
       MARKET_CREDENTIAL_KEY: ${MARKET_CREDENTIAL_KEY:-lucky5-local-market-credential-key-change-me}
     command:
       - --spring.profiles.active=local
