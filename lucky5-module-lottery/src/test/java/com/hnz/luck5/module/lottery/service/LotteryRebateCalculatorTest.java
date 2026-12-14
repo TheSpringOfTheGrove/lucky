@@ -51,6 +51,19 @@ class LotteryRebateCalculatorTest {
     }
 
     @Test
+    void calculatesFromPreAggregatedBasesWithoutMaterializingBetItems() {
+        MemberDO member = member(null);
+        RebateRecordDO paid = rebate("20", "10", LocalDateTime.now());
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculateFromTotals(member,
+                new BigDecimal("100"), new BigDecimal("50"), List.of(paid));
+
+        assertThat(result.pendingNormalBet()).isEqualByComparingTo("80.00");
+        assertThat(result.pendingDragonBet()).isEqualByComparingTo("40.00");
+        assertThat(result.totalAmount()).isEqualByComparingTo("1.60");
+    }
+
+    @Test
     void routesDragonBetsToNormalRateWhenSeparateSwitchIsOff() {
         MemberDO member = member(null);
         OrderDO order = order("O-1", LocalDateTime.now());

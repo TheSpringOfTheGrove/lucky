@@ -285,6 +285,7 @@ ALTER TABLE `lucky5_balance_ledger`
 CREATE TABLE IF NOT EXISTS `lucky5_order` (
   `id` varchar(64) NOT NULL, `user_id` bigint NOT NULL, `member_id` varchar(64) NOT NULL, `member_name` varchar(100) NOT NULL,
   `period` varchar(40) NOT NULL, `content` varchar(2000) NOT NULL, `amount` decimal(18,2) NOT NULL,
+  `normal_bet_amount` decimal(18,2) NULL, `dragon_bet_amount` decimal(18,2) NULL,
   `win` decimal(18,2) NOT NULL DEFAULT 0, `status` varchar(30) NOT NULL, `source` varchar(30) NOT NULL DEFAULT '网页群',
   `order_type` varchar(30) NOT NULL DEFAULT 'PLAYER', `follow_id` varchar(64) NULL,
   `delivery_mode` varchar(30) NOT NULL DEFAULT 'LOCAL_ONLY', `market_status` varchar(30) NOT NULL DEFAULT 'NOT_REQUIRED',
@@ -305,6 +306,21 @@ CREATE TABLE IF NOT EXISTS `lucky5_order` (
 SET @lucky5_ddl = IF(
   (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND column_name='follow_id')=0,
   'ALTER TABLE `lucky5_order` ADD COLUMN `follow_id` varchar(64) NULL AFTER `order_type`', 'SELECT 1');
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
+
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.columns
+   WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND column_name='normal_bet_amount')=0,
+  'ALTER TABLE `lucky5_order` ADD COLUMN `normal_bet_amount` decimal(18,2) NULL AFTER `amount`',
+  'SELECT 1'
+);
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.columns
+   WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND column_name='dragon_bet_amount')=0,
+  'ALTER TABLE `lucky5_order` ADD COLUMN `dragon_bet_amount` decimal(18,2) NULL AFTER `normal_bet_amount`',
+  'SELECT 1'
+);
 PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
 SET @lucky5_ddl = IF(
   (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND index_name='idx_lucky5_order_follow')=0,

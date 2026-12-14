@@ -75,6 +75,7 @@ public class LotteryServiceImpl implements LotteryService {
     private static final Logger LOGGER = LoggerFactory.getLogger(LotteryServiceImpl.class);
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private static final int LARGE_BET_LOG_ITEM_THRESHOLD = 1_000;
+    private static final int REBATE_SNAPSHOT_BATCH_SIZE = 8;
     /** Local orders persist one immutable expanded-JSON snapshot per submitted sub-command. */
     private static final String COMPACT_SNAPSHOT_PLAY = "JSON快照";
     private static final int COMPACT_SNAPSHOT_VERSION = 1;
@@ -397,19 +398,9 @@ public class LotteryServiceImpl implements LotteryService {
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
         List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
                 .orderByAsc(MemberDO::getId));
-        List<OrderDO> orders = orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
-                .and(wrapper -> wrapper.isNull(OrderDO::getOrderType)
-                        .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
-                .in(OrderDO::getStatus, "已中奖", "未中奖")
-                .orderByDesc(OrderDO::getCreateTime).last("LIMIT 1000"));
-        List<String> orderIds = orders.stream().map(OrderDO::getId).toList();
         boolean separateDragonRebate = enabled("dragonTigerSeparateRebate", userId);
-        List<BetItemDO> items = !separateDragonRebate || orderIds.isEmpty() ? List.of() : betItemMapper.selectList(
-                new LambdaQueryWrapper<BetItemDO>().in(BetItemDO::getOrderId, orderIds));
-        Map<String, List<BetItemDO>> itemsByOrder = itemsByOrderWithExpandedSnapshots(items);
-        List<RebateRecordDO> rebates = rebateRecordMapper.selectList(null);
-        return members.stream().map(item -> memberMap(item, rebateCalculator.calculate(item, orders, itemsByOrder,
-                rebates, separateDragonRebate))).toList();
+        return members.stream().map(item -> memberMap(item,
+                calculateMemberRebate(item, separateDragonRebate, false, true))).toList();
     }
 
     @Override
@@ -1586,35 +1577,15 @@ public class LotteryServiceImpl implements LotteryService {
                     userId, members.size(), lockMs, memberReadMs, elapsedMillis(rebateStartedAt));
             return map("count", 0, "amount", ZERO, "totalAmount", ZERO, "members", List.of());
         }
-        List<OrderDO> orders = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
-                .eq(OrderDO::getUserId, userId).ne(OrderDO::getOrderType, TYPE_AUTO_PROXY)
-                .in(OrderDO::getStatus, "已中奖", "未中奖")));
-        long orderReadMs = elapsedMillis(rebateStartedAt) - lockMs - memberReadMs;
-        List<String> orderIds = orders.stream().map(OrderDO::getId).toList();
         boolean separateDragonRebate = enabled("dragonTigerSeparateRebate", userId);
-        List<BetItemDO> items = !separateDragonRebate || orderIds.isEmpty() ? List.of() : DataPermissionUtils.executeIgnore(() -> betItemMapper.selectList(
-                new LambdaQueryWrapper<BetItemDO>().eq(BetItemDO::getUserId, userId).in(BetItemDO::getOrderId, orderIds)));
-        Map<String, List<BetItemDO>> itemsByOrder = itemsByOrderWithExpandedSnapshots(items);
-        long itemReadMs = elapsedMillis(rebateStartedAt) - lockMs - memberReadMs - orderReadMs;
-        List<RebateRecordDO> rebateRecords = DataPermissionUtils.executeIgnore(() -> rebateRecordMapper.selectList(
-                new LambdaQueryWrapper<RebateRecordDO>().eq(RebateRecordDO::getUserId, userId)
-                        .last("FOR UPDATE")));
-        long recordReadMs = elapsedMillis(rebateStartedAt) - lockMs - memberReadMs - orderReadMs - itemReadMs;
         BigDecimal total = ZERO;
         int count = 0;
         List<Map<String, Object>> paidMembers = new ArrayList<>();
-        Map<String, List<OrderDO>> ordersByMember = orders.stream()
-                .filter(order -> order.getMemberId() != null)
-                .collect(Collectors.groupingBy(OrderDO::getMemberId));
-        Map<String, List<RebateRecordDO>> recordsByMember = rebateRecords.stream()
-                .filter(record -> record.getMemberId() != null)
-                .collect(Collectors.groupingBy(RebateRecordDO::getMemberId));
         Map<String, MemberDO> pullersByName = members.stream().filter(member -> "拉手".equals(member.getTag()))
                 .collect(Collectors.toMap(MemberDO::getName, Function.identity(), (first, ignored) -> first));
         for (MemberDO member : members) {
-            LotteryRebateCalculator.RebateResult rebate = rebateCalculator.calculate(member,
-                    ordersByMember.getOrDefault(member.getId(), List.of()), itemsByOrder,
-                    recordsByMember.getOrDefault(member.getId(), List.of()), separateDragonRebate);
+            LotteryRebateCalculator.RebateResult rebate = calculateMemberRebate(member,
+                    separateDragonRebate, true, true);
             BigDecimal ownAmount = rebate.totalAmount();
             MemberDO puller = pullersByName.get(member.getPartner());
             BigDecimal pullerAmount = puller == null || Objects.equals(puller.getId(), member.getId())
@@ -1657,13 +1628,12 @@ public class LotteryServiceImpl implements LotteryService {
             }
             total = total.add(amount);
         }
-        long calculationAndWriteMs = elapsedMillis(rebateStartedAt) - lockMs - memberReadMs - orderReadMs
-                - itemReadMs - recordReadMs;
+        long calculationAndWriteMs = elapsedMillis(rebateStartedAt) - lockMs - memberReadMs;
         logAs(userId, actor, "-", "发放返水 " + count + " 人，合计 " + money(total));
-        LOGGER.info("Lucky5 rebate completed user={} orders={} members={} records={} paid={} lockMs={} "
-                        + "orderReadMs={} itemReadMs={} recordReadMs={} memberReadMs={} calculationAndWriteMs={} totalMs={}",
-                userId, orders.size(), members.size(), rebateRecords.size(), count, lockMs, orderReadMs,
-                itemReadMs, recordReadMs, memberReadMs, calculationAndWriteMs, elapsedMillis(rebateStartedAt));
+        LOGGER.info("Lucky5 rebate completed user={} members={} paid={} lockMs={} memberReadMs={} "
+                        + "calculationAndWriteMs={} totalMs={}",
+                userId, members.size(), count, lockMs, memberReadMs, calculationAndWriteMs,
+                elapsedMillis(rebateStartedAt));
         return map("count", count, "amount", money(total), "totalAmount", money(total), "members", paidMembers);
     }
 
@@ -1945,6 +1915,10 @@ public class LotteryServiceImpl implements LotteryService {
         order.setMemberName(member.getName());
         order.setContent(reqVO.getContent().trim());
         order.setAmount(total);
+        BigDecimal dragonBetAmount = money(parsed.stream().filter(item -> "龙虎".equals(item.play()))
+                .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
+        order.setDragonBetAmount(dragonBetAmount);
+        order.setNormalBetAmount(money(total.subtract(dragonBetAmount)));
         order.setWin(ZERO);
         order.setStatus("未开奖");
         order.setSource(TYPE_AUTO_PROXY.equals(orderType) ? "自动托"
@@ -2055,10 +2029,15 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private String compactSnapshotJson(String command, List<LotteryBettingService.ParsedBet> parsed) {
+        BigDecimal dragonBetAmount = money(parsed.stream().filter(item -> "龙虎".equals(item.play()))
+                .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
+        BigDecimal normalBetAmount = money(parsed.stream().filter(item -> !"龙虎".equals(item.play()))
+                .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
         List<Map<String, Object>> items = parsed.stream().map(item -> map(
                 "play", item.play(), "selection", item.selection(), "amount", item.amount(), "odds", item.odds(),
                 "won", null, "payout", ZERO)).toList();
-        return JSONUtil.toJsonStr(map("version", COMPACT_SNAPSHOT_VERSION, "command", command, "items", items));
+        return JSONUtil.toJsonStr(map("version", COMPACT_SNAPSHOT_VERSION, "command", command,
+                "normalBetAmount", normalBetAmount, "dragonBetAmount", dragonBetAmount, "items", items));
     }
 
     private boolean isCompactSnapshot(BetItemDO item) {
@@ -4116,21 +4095,7 @@ public class LotteryServiceImpl implements LotteryService {
     private String flowRebateReply(MemberDO member, String actor) {
         Long userId = member.getUserId();
         boolean separateDragon = enabled("dragonTigerSeparateRebate", userId);
-        List<OrderDO> orders = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(
-                new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getUserId, userId)
-                        .eq(OrderDO::getMemberId, member.getId()).in(OrderDO::getStatus, "已中奖", "未中奖")
-                        .and(query -> query.isNull(OrderDO::getOrderType)
-                                .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))));
-        List<String> ids = orders.stream().map(OrderDO::getId).toList();
-        List<BetItemDO> items = !separateDragon || ids.isEmpty() ? List.of()
-                : DataPermissionUtils.executeIgnore(() -> betItemMapper.selectList(
-                        new LambdaQueryWrapper<BetItemDO>().eq(BetItemDO::getUserId, userId)
-                                .in(BetItemDO::getOrderId, ids)));
-        List<RebateRecordDO> records = DataPermissionUtils.executeIgnore(() -> rebateRecordMapper.selectList(
-                new LambdaQueryWrapper<RebateRecordDO>().eq(RebateRecordDO::getUserId, userId)
-                        .eq(RebateRecordDO::getMemberId, member.getId()).last("FOR UPDATE")));
-        LotteryRebateCalculator.RebateResult rebate = rebateCalculator.calculate(member, orders,
-                itemsByOrderWithExpandedSnapshots(items), records, separateDragon);
+        LotteryRebateCalculator.RebateResult rebate = calculateMemberRebate(member, separateDragon, true, true);
         BigDecimal pending = rebate.pendingNormalBet().add(rebate.pendingDragonBet());
         if (pending.signum() > 0) {
             MemberDO puller = null;
@@ -4178,14 +4143,139 @@ public class LotteryServiceImpl implements LotteryService {
 
     private void resetAccumulatedFlow(MemberDO member) {
         int version = value(member.getVersion(), 0);
+        LocalDateTime clearedAt = LocalDateTime.now();
         int updated = memberMapper.update(null, new LambdaUpdateWrapper<MemberDO>()
                 .eq(MemberDO::getId, member.getId()).eq(MemberDO::getUserId, member.getUserId())
                 .eq(MemberDO::getVersion, version)
                 .set(MemberDO::getTotalBet, ZERO)
+                .set(MemberDO::getFlowClearedAt, clearedAt)
                 .set(MemberDO::getVersion, version + 1));
         if (updated != 1) throw exception(BET_STATE_CHANGED);
         member.setTotalBet(ZERO);
+        member.setFlowClearedAt(clearedAt);
         member.setVersion(version + 1);
+    }
+
+    private LotteryRebateCalculator.RebateResult calculateMemberRebate(MemberDO member,
+                                                                         boolean separateDragonRebate,
+                                                                         boolean lockRecords,
+                                                                         boolean cacheLegacyTotals) {
+        LambdaQueryWrapper<OrderDO> orderQuery = new LambdaQueryWrapper<OrderDO>()
+                .eq(OrderDO::getUserId, member.getUserId())
+                .eq(OrderDO::getMemberId, member.getId())
+                .in(OrderDO::getStatus, "已中奖", "未中奖")
+                .and(query -> query.isNull(OrderDO::getOrderType)
+                        .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY));
+        if (member.getFlowClearedAt() != null) {
+            orderQuery.ge(OrderDO::getCreateTime, member.getFlowClearedAt());
+        }
+        List<OrderDO> orders = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(orderQuery));
+
+        LambdaQueryWrapper<RebateRecordDO> recordQuery = new LambdaQueryWrapper<RebateRecordDO>()
+                .eq(RebateRecordDO::getUserId, member.getUserId())
+                .eq(RebateRecordDO::getMemberId, member.getId());
+        if (member.getFlowClearedAt() != null) {
+            recordQuery.ge(RebateRecordDO::getCreateTime, member.getFlowClearedAt());
+        }
+        if (lockRecords) recordQuery.last("FOR UPDATE");
+        List<RebateRecordDO> records = DataPermissionUtils.executeIgnore(
+                () -> rebateRecordMapper.selectList(recordQuery));
+        if (!separateDragonRebate) {
+            return rebateCalculator.calculate(member, orders, Map.of(), records, false);
+        }
+        FlowBetTotals totals = aggregateFlowBetTotals(member.getUserId(), orders, cacheLegacyTotals);
+        return rebateCalculator.calculateFromTotals(member, totals.normalBet(), totals.dragonBet(), records);
+    }
+
+    /**
+     * Aggregates separate normal/dragon flow with bounded memory. Legacy compact snapshots are read in very small
+     * batches and reduced one row at a time instead of expanding every historical selection into BetItemDO objects.
+     */
+    private FlowBetTotals aggregateFlowBetTotals(Long userId, List<OrderDO> orders, boolean cacheLegacyTotals) {
+        BigDecimal normalBet = ZERO;
+        BigDecimal dragonBet = ZERO;
+        List<OrderDO> legacyOrders = new ArrayList<>();
+        for (OrderDO order : orders) {
+            if (order.getNormalBetAmount() == null || order.getDragonBetAmount() == null) {
+                legacyOrders.add(order);
+                continue;
+            }
+            normalBet = normalBet.add(order.getNormalBetAmount());
+            dragonBet = dragonBet.add(order.getDragonBetAmount());
+        }
+        for (int from = 0; from < legacyOrders.size(); from += REBATE_SNAPSHOT_BATCH_SIZE) {
+            List<OrderDO> batch = legacyOrders.subList(from,
+                    Math.min(from + REBATE_SNAPSHOT_BATCH_SIZE, legacyOrders.size()));
+            List<String> orderIds = batch.stream().map(OrderDO::getId).toList();
+            List<BetItemDO> storedItems = DataPermissionUtils.executeIgnore(() -> betItemMapper.selectList(
+                    new LambdaQueryWrapper<BetItemDO>().eq(BetItemDO::getUserId, userId)
+                            .in(BetItemDO::getOrderId, orderIds)));
+            Map<String, FlowBetTotals> totalsByOrder = new HashMap<>();
+            for (BetItemDO item : storedItems) {
+                totalsByOrder.merge(item.getOrderId(), flowBetTotals(item), FlowBetTotals::add);
+            }
+            for (OrderDO order : batch) {
+                FlowBetTotals totals = totalsByOrder.getOrDefault(order.getId(), FlowBetTotals.ZERO);
+                normalBet = normalBet.add(totals.normalBet());
+                dragonBet = dragonBet.add(totals.dragonBet());
+                order.setNormalBetAmount(money(totals.normalBet()));
+                order.setDragonBetAmount(money(totals.dragonBet()));
+                if (cacheLegacyTotals) {
+                    DataPermissionUtils.executeIgnore(() -> orderMapper.update(null,
+                            new LambdaUpdateWrapper<OrderDO>().eq(OrderDO::getId, order.getId())
+                                    .eq(OrderDO::getUserId, userId)
+                                    .set(OrderDO::getNormalBetAmount, order.getNormalBetAmount())
+                                    .set(OrderDO::getDragonBetAmount, order.getDragonBetAmount())));
+                }
+            }
+        }
+        return new FlowBetTotals(money(normalBet), money(dragonBet));
+    }
+
+    private FlowBetTotals flowBetTotals(BetItemDO item) {
+        if (!isCompactSnapshot(item)) {
+            return "龙虎".equals(item.getPlay())
+                    ? new FlowBetTotals(ZERO, money(item.getAmount()))
+                    : new FlowBetTotals(money(item.getAmount()), ZERO);
+        }
+        try {
+            JSONObject snapshot = JSONUtil.parseObj(item.getSnapshotJson());
+            BigDecimal cachedNormal = snapshot.getBigDecimal("normalBetAmount");
+            BigDecimal cachedDragon = snapshot.getBigDecimal("dragonBetAmount");
+            if (cachedNormal != null && cachedDragon != null) {
+                return new FlowBetTotals(money(cachedNormal), money(cachedDragon));
+            }
+            BigDecimal normalBet = ZERO;
+            BigDecimal dragonBet = ZERO;
+            JSONArray values = snapshot.getJSONArray("items");
+            if (values == null) throw exception(BET_CONTENT_INVALID);
+            for (Object value : values) {
+                JSONObject parsed = JSONUtil.parseObj(value);
+                BigDecimal amount = parsed.getBigDecimal("amount");
+                if (amount == null) throw exception(BET_CONTENT_INVALID);
+                if ("龙虎".equals(parsed.getStr("play"))) {
+                    dragonBet = dragonBet.add(amount);
+                } else {
+                    normalBet = normalBet.add(amount);
+                }
+            }
+            return new FlowBetTotals(money(normalBet), money(dragonBet));
+        } catch (ServiceException serviceException) {
+            throw serviceException;
+        } catch (RuntimeException parseException) {
+            LOGGER.error("Lucky5 compact bet flow snapshot is invalid: orderId={}, itemId={}",
+                    item.getOrderId(), item.getId(), parseException);
+            throw exception(BET_CONTENT_INVALID);
+        }
+    }
+
+    private record FlowBetTotals(BigDecimal normalBet, BigDecimal dragonBet) {
+        private static final FlowBetTotals ZERO = new FlowBetTotals(LotteryServiceImpl.ZERO,
+                LotteryServiceImpl.ZERO);
+
+        private FlowBetTotals add(FlowBetTotals other) {
+            return new FlowBetTotals(normalBet.add(other.normalBet), dragonBet.add(other.dragonBet));
+        }
     }
 
     private MessageDO saveCommandMessage(MemberDO member, LotteryReqVO.IncomingMessage reqVO, String type, String reply) {

@@ -21,6 +21,10 @@ public class OrderDO extends LotteryUserBaseDO {
     private String period;
     private String content;
     private BigDecimal amount;
+    /** Settled-flow base cached at order creation so rebate calculation never has to expand snapshots. */
+    private BigDecimal normalBetAmount;
+    /** Dragon/tiger flow base cached separately when the owner enables separate rebate rates. */
+    private BigDecimal dragonBetAmount;
     private BigDecimal win;
     private String status;
     private String source;
