@@ -845,6 +845,26 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void treatsHyphenValueEndpointsAsRangeAndKeepsWinningSelection() {
+        String prefix = "千0123456789百2345601789十123456789个012345679"
+                + "除四重除三重除四兄弟除全双除两双重取二兄弟";
+        List<LotteryBettingService.ParsedBet> bets = service.parse(prefix + "取值8-30各3", odds);
+
+        assertThat(bets).hasSize(5_236)
+                .containsExactlyElementsOf(service.parse(prefix + "取值范围8-30各3", odds));
+        assertThat(bets).filteredOn(item -> item.selection().equals("3810"))
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.amount()).isEqualByComparingTo("3");
+                    assertThat(service.isWinning(item, service.deriveDraw("38109"))).isTrue();
+                });
+        assertThat(service.parse("四定除值8-30各1", odds))
+                .containsExactlyElementsOf(service.parse("四定除值范围8-30各1", odds));
+        assertThat(service.parse("四定取值8各1", odds))
+                .containsExactlyElementsOf(service.parse("四定取值8值8各1", odds));
+    }
+
+    @Test
     void bareValueEndpointsDefaultToTakeAfterOtherExcludeFilters() {
         String prefix = "四定含0218两数合0213三数合1234除千百十个合8除三兄弟除单单大大";
         assertThat(service.parse(prefix + "值9值25各0.1", odds))
