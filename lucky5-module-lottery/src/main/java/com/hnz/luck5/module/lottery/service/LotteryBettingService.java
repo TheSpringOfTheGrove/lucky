@@ -34,6 +34,8 @@ public class LotteryBettingService {
     private static final String AMOUNT_VALUE_PATTERN = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
     private static final Pattern LEGACY_EXPRESSION_CHARACTERS = Pattern.compile(
             "^[0-9X+\\-。头千百十尾个五倒定合含除取现配一二三四两字位走上奖数组值范围排复式全转乘号位置兄弟重复对大小单双龙虎和]+$");
+    private static final Pattern EMPTY_POSITION_EXCLUSION = Pattern.compile(
+            "^[一二三四]定除(?:头|千|百|十|尾|个|五)+含[0-9]+");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -82,6 +84,7 @@ public class LotteryBettingService {
             if (itemCount > MAX_COMBINED_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
             result.add(new ParsedCommand(command, items));
         }
+        if (itemCount == 0) throw exception(BET_CONTENT_INVALID);
         return result;
     }
 
@@ -121,6 +124,12 @@ public class LotteryBettingService {
         validateOppositePairTokens(content);
         if (content.isBlank()) {
             throw exception(BET_CONTENT_INVALID);
+        }
+        if (isLegacyEmptyPositionExclusion(content)) {
+            // The legacy room accepts a position-exclusion token with no digit pool as a zero-selection
+            // sub-command (for example "四定除千含..."). Keep it in the command snapshot, but never
+            // let the dangling position token be ignored while the remaining filters expand to real bets.
+            return List.of();
         }
         // Four consecutive size/parity attributes each constrain one fixed position.
         // Keep shorter combinations as independent basic bets.
@@ -203,6 +212,12 @@ public class LotteryBettingService {
             throw exception(BET_LIMIT_INVALID);
         }
         return result;
+    }
+
+    private boolean isLegacyEmptyPositionExclusion(String content) {
+        int amountAt = content.lastIndexOf('各');
+        String expression = amountAt < 0 ? content : content.substring(0, amountAt);
+        return EMPTY_POSITION_EXCLUSION.matcher(expression).find();
     }
 
     /**
@@ -891,6 +906,18 @@ public class LotteryBettingService {
                     amount, odd.getRate(), content.length());
         }
 
+        MixedPositionRotatedFixed mixedPositionRotatedFixed = extractMixedPositionRotatedFixed(expression);
+        if (mixedPositionRotatedFixed != null) {
+            OddDO odd = configuredOdd("regex4d", amount, odds);
+            List<String> selections = expandPositionExpression(
+                    mixedPositionRotatedFixed.positionExpression() + "四定", 4);
+            selections = applyFilters(selections, expression);
+            selections = applyRotatedFixedFilter(selections, mixedPositionRotatedFixed.rotatedFixed());
+            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
+            return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), "四定位",
+                    amount, odd.getRate(), content.length());
+        }
+
         RotatedFixed rotatedFixed = extractRotatedFixed(expression);
 
         Matcher reverseMatcher = Pattern.compile("([0-9]+)(?:全)?倒([一二三四])定").matcher(expression);
@@ -1571,6 +1598,25 @@ public class LotteryBettingService {
         return new RotatedFixed(pools, count, "除".equals(matcher.group(1)));
     }
 
+    private MixedPositionRotatedFixed extractMixedPositionRotatedFixed(String expression) {
+        String suffixPositionDeclarations = "(?:[0-9]+[头千百十尾个]){1,3}";
+        String prefixPositionDeclarations = "(?:[头千百十尾个][0-9]+){1,3}";
+        Matcher matcher = Pattern.compile("^((?:" + suffixPositionDeclarations + "|"
+                        + prefixPositionDeclarations + "))(取|除)?配"
+                        + "([0-9]+(?:配[0-9]+)+)四定")
+                .matcher(expression);
+        if (!matcher.find()) return null;
+
+        Map<Integer, Set<Character>> positionGroups = extractPositionGroups(matcher.group(1));
+        if (positionGroups.isEmpty() || positionGroups.size() > 3) throw exception(BET_CONTENT_INVALID);
+        List<Set<Character>> pools = Arrays.stream(matcher.group(3).split("配"))
+                .map(this::chars)
+                .toList();
+        if (pools.size() < 2 || pools.size() > 4) throw exception(BET_CONTENT_INVALID);
+        return new MixedPositionRotatedFixed(matcher.group(1),
+                new RotatedFixed(pools, 4, "除".equals(matcher.group(2))));
+    }
+
     private RotatedFixed extractRotatedFiveTwo(String expression) {
         Matcher matcher = Pattern.compile("^(除)?(?:配)?([0-9]+配[0-9]+)配?五位二定")
                 .matcher(expression);
@@ -2008,6 +2054,9 @@ public class LotteryBettingService {
     }
 
     private record RotatedFixed(List<Set<Character>> pools, int count, boolean exclude) {
+    }
+
+    private record MixedPositionRotatedFixed(String positionExpression, RotatedFixed rotatedFixed) {
     }
 
     private record PositionSumRule(Set<Integer> positions, Set<Character> allowed) {
