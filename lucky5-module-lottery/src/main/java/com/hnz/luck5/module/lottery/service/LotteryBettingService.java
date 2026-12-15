@@ -1802,7 +1802,8 @@ public class LotteryBettingService {
     }
 
     private String normalizeLegacyGrammar(String value) {
-        String normalized = value.replaceAll("除双(?![大小单双重])", "除双重")
+        String normalized = value.replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
+                .replaceAll("除双(?![大小单双重])", "除双重")
                 .replaceAll("排(?!除)(?=\\d)", "排除");
         Matcher upperBeforeMode = Pattern.compile("^([0-9]+)上奖([二三四])(?:字)?定(.*)$")
                 .matcher(normalized);
