@@ -1311,6 +1311,27 @@ class LotteryBettingServiceTest {
                 .hasMessageContaining("无法识别");
     }
 
+    @Test
+    void matchesReferenceFourNumberSumsAndGroupedPositionExclusions() {
+        String fourNumberSum = "千123408976百0243567891十0324568971个0245376981两数合132"
+                + "百个合127364905三数合1357四数合207358164取值7值28含147852"
+                + "除两双重三重各0.3";
+        String leadingPositionExclusion = "除千14706百25870十03694三定取千百合123467809"
+                + "千百十合1234567908两数合23456含345672取值3值22各0.1";
+        String pairedPrefix = "0011122233344455566677788899倒配13456789配2345678四定"
+                + "两数合2345670三数合345678取值8-36含024579除单单大单"
+                + "除千百十个合0取两兄弟";
+
+        List<LotteryBettingService.ParsedBet> leadingBets = service.parse(leadingPositionExclusion, odds);
+        assertThat(service.parse(fourNumberSum, odds)).hasSize(5_094);
+        assertThat(leadingBets).hasSize(640);
+        assertThat(leadingBets.stream().map(LotteryBettingService.ParsedBet::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("64.0");
+        assertThat(service.parse(pairedPrefix + "除百3十7各.1", odds)).hasSize(5_748);
+        assertThat(service.parse(pairedPrefix + "除百3各.1", odds)).hasSize(5_249);
+    }
+
     private OddDO odd(String code, String play, String rate) {
         OddDO odd = new OddDO();
         odd.setCode(code);

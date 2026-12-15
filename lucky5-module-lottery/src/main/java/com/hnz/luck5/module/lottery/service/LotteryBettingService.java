@@ -413,6 +413,9 @@ public class LotteryBettingService {
                     poolPlay.end());
         }
 
+        DocBase positionedMode = parseDocumentPositionModeBase(expression);
+        if (positionedMode != null) return positionedMode;
+
         DocBase positioned = parseDocumentPositionBase(expression);
         if (positioned != null) return positioned;
 
@@ -428,7 +431,8 @@ public class LotteryBettingService {
         String token = matcher.group(1);
         boolean current = matcher.group(2) != null;
         String remainder = expression.substring(matcher.end());
-        if (!remainder.isEmpty() && !remainder.matches("^(?:取|除|两数合|二数合|三数合|值|排除|上奖|含).*$")) {
+        if (!remainder.isEmpty() && !remainder.matches(
+                "^(?:取|除|两数合|二数合|三数合|四数合|值|排除|上奖|含).*$")) {
             return null;
         }
         if (current) {
@@ -572,6 +576,34 @@ public class LotteryBettingService {
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
     }
 
+    /**
+     * The legacy quick-pick text can put the take/remove mode before a run of position pools, for example
+     * {@code 除千14706百25870十03694三定}.  Remove mode subtracts the complete cartesian block, rather than
+     * complementing every pool independently.  Every declared position must be present in the resulting fixed bet.
+     */
+    private DocBase parseDocumentPositionModeBase(String expression) {
+        Matcher matcher = Pattern.compile(
+                "^(取|除)((?:(?:千|百|十|个|五)+[0-9]+)+)(五位二定|[二三四]定)")
+                .matcher(expression);
+        if (!matcher.find()) return null;
+
+        boolean take = "取".equals(matcher.group(1));
+        List<PositionDigitRule> rules = positionDigitRules(matcher.group(2));
+        if (rules.isEmpty()) return null;
+        Set<Integer> constrained = rules.stream().flatMap(rule -> rule.positions().stream())
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        String playToken = matcher.group(3);
+        if ("五位二定".equals(playToken)) return null;
+        int count = CHINESE_COUNT.get(playToken.charAt(0));
+        if (constrained.size() > count || constrained.contains(4)) throw exception(BET_CONTENT_INVALID);
+
+        List<String> selections = fullFixedSpace(count);
+        selections.removeIf(value -> constrained.stream()
+                .anyMatch(position -> position >= value.length() || value.charAt(position) == 'X'));
+        selections.removeIf(value -> matchesPositionDigitRules(value, rules) != take);
+        return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", matcher.end());
+    }
+
     private List<String> singleDigitUpperPrizeSelections(char upperDigit) {
         List<String> selections = new ArrayList<>(40);
         for (char digit : DIGITS.toCharArray()) selections.add("" + upperDigit + digit + "XX");
@@ -666,6 +698,7 @@ public class LotteryBettingService {
                 Pattern.compile("^(?:取|除)?(?:千|百|十|个|五)+合[0-9]+"),
                 Pattern.compile("^(?:两|二)数合[0-9]+"),
                 Pattern.compile("^三数合[0-9]+"),
+                Pattern.compile("^四数合[0-9]+"),
                 Pattern.compile("^(?:取|除)?含[0-9]+"),
                 Pattern.compile("^排除[0-9]+"),
                 Pattern.compile("^(?:取|除)?(?:值[0-9]+值[0-9]+|值范围[0-9]+-[0-9]+|值[0-9]+)"),
@@ -1216,17 +1249,12 @@ public class LotteryBettingService {
             });
         }
 
-        Matcher positionConstraint = Pattern.compile("(取|除)((?:头|千|百|十|尾|个|五)+)([0-9]+)").matcher(expression);
+        Matcher positionConstraint = Pattern.compile(
+                "(取|除)((?:(?:头|千|百|十|尾|个|五)+[0-9]+)+)").matcher(expression);
         while (positionConstraint.find()) {
             boolean take = "取".equals(positionConstraint.group(1));
-            Set<Integer> positions = positionIndexes(positionConstraint.group(2));
-            Set<Character> allowed = chars(positionConstraint.group(3));
-            result.removeIf(value -> positions.stream().anyMatch(position -> {
-                if (position >= value.length()) return take;
-                char digit = value.charAt(position);
-                boolean matches = digit != 'X' && allowed.contains(digit);
-                return matches != take;
-            }));
+            List<PositionDigitRule> rules = positionDigitRules(positionConstraint.group(2));
+            result.removeIf(value -> matchesPositionDigitRules(value, rules) != take);
         }
 
         Matcher sumMatcher = Pattern.compile("(取|除)?((?:头|千|百|十|尾|个|五){1,5})合([0-9]+)")
@@ -1259,6 +1287,12 @@ public class LotteryBettingService {
             boolean take = !"除".equals(threeSum.group(1));
             Set<Character> allowed = chars(threeSum.group(2));
             result.removeIf(value -> matchesCombinationSum(value, 3, allowed) != take);
+        }
+        Matcher fourSum = Pattern.compile("(取|除)?四数合([0-9]+)").matcher(expression);
+        while (fourSum.find()) {
+            boolean take = !"除".equals(fourSum.group(1));
+            Set<Character> allowed = chars(fourSum.group(2));
+            result.removeIf(value -> matchesCombinationSum(value, 4, allowed) != take);
         }
         Matcher contains = Pattern.compile("(取|除)?含([0-9]+)").matcher(expression);
         while (contains.find()) {
@@ -1412,8 +1446,8 @@ public class LotteryBettingService {
     private boolean matchesCombinationSum(String value, int count, Set<Character> allowed) {
         // This filter sits on the hot path for high-volume four-position commands. The former generic
         // combination helper created boxed integers, lists and streams for every candidate (up to 10,000 per
-        // subcommand). Only two- and three-number sums are part of the command grammar, so evaluate their
-        // position combinations directly without per-candidate allocation.
+        // subcommand). Evaluate the supported two-, three- and four-number position combinations directly
+        // without per-candidate allocation.
         if (count == 2) {
             for (int first = 0; first < value.length(); first++) {
                 char left = value.charAt(first);
@@ -1445,7 +1479,50 @@ public class LotteryBettingService {
             }
             return false;
         }
+        if (count == 4) {
+            for (int first = 0; first < value.length(); first++) {
+                char firstDigit = value.charAt(first);
+                if (firstDigit == 'X') continue;
+                for (int second = first + 1; second < value.length(); second++) {
+                    char secondDigit = value.charAt(second);
+                    if (secondDigit == 'X') continue;
+                    for (int third = second + 1; third < value.length(); third++) {
+                        char thirdDigit = value.charAt(third);
+                        if (thirdDigit == 'X') continue;
+                        for (int fourth = third + 1; fourth < value.length(); fourth++) {
+                            char fourthDigit = value.charAt(fourth);
+                            if (fourthDigit != 'X' && allowed.contains((char) ('0'
+                                    + (firstDigit - '0' + secondDigit - '0' + thirdDigit - '0'
+                                    + fourthDigit - '0') % 10))) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
         return false;
+    }
+
+    private List<PositionDigitRule> positionDigitRules(String clauses) {
+        List<PositionDigitRule> rules = new ArrayList<>();
+        Matcher matcher = Pattern.compile("((?:头|千|百|十|尾|个|五)+)([0-9]+)").matcher(clauses);
+        int cursor = 0;
+        while (matcher.find()) {
+            if (matcher.start() != cursor) return List.of();
+            rules.add(new PositionDigitRule(positionIndexes(matcher.group(1)), chars(matcher.group(2))));
+            cursor = matcher.end();
+        }
+        return cursor == clauses.length() ? rules : List.of();
+    }
+
+    private boolean matchesPositionDigitRules(String value, List<PositionDigitRule> rules) {
+        return !rules.isEmpty() && rules.stream().allMatch(rule -> rule.positions().stream().allMatch(position -> {
+            if (position >= value.length()) return false;
+            char digit = value.charAt(position);
+            return digit != 'X' && rule.allowed().contains(digit);
+        }));
     }
 
     private Set<Integer> positionIndexes(String labels) {
@@ -1848,7 +1925,7 @@ public class LotteryBettingService {
 
     private String normalizeOppositePairSuffixAlias(String value) {
         Matcher matcher = Pattern.compile(
-                "(?:(取|除))?([0-9]{2})对(?=各|=|$|取|除|含|排除|上奖|(?:两|二)数合|三数合|值|千|百|十|个|五)")
+                "(?:(取|除))?([0-9]{2})对(?=各|=|$|取|除|含|排除|上奖|(?:两|二)数合|三数合|四数合|值|千|百|十|个|五)")
                 .matcher(value);
         StringBuffer normalized = new StringBuffer();
         while (matcher.find()) {
@@ -2061,5 +2138,8 @@ public class LotteryBettingService {
     }
 
     private record PositionSumRule(Set<Integer> positions, Set<Character> allowed) {
+    }
+
+    private record PositionDigitRule(Set<Integer> positions, Set<Character> allowed) {
     }
 }
