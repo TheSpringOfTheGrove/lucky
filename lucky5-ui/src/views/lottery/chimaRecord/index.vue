@@ -72,7 +72,7 @@ const clear = async () => {
   <div class="lucky-page">
     <h1 class="lucky-page__heading">吃码盈亏</h1>
     <div class="chima-record-summary"
-      >总盈亏：{{ money(totalBet - totalWin) }}，总中奖：{{ money(totalWin) }}，总投分：{{ money(totalBet) }}</div
+      >总投分：{{ money(totalBet) }}，总中奖：{{ money(totalWin) }}，总盈亏：{{ money(totalBet - totalWin) }}</div
     >
     <el-card shadow="never" class="lucky-card chima-record-card">
       <div class="chima-record-toolbar">
