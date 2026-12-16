@@ -3011,7 +3011,7 @@ public class LotteryServiceImpl implements LotteryService {
                 return approveAutoProxyTransfer(member, transfer, reqVO.getPeriod(), reqVO.getChannel(),
                         reqVO.getExternalId(), "自动托:" + member.getName());
             }
-            String reply = robotReplyTemplate.betRejected(member.getName(), "指令错误");
+            String reply = robotReplyTemplate.betRejected(member.getName(), reqVO.getContent(), "指令错误");
             MessageDO message = saveCommandMessage(member, reqVO, "AMOUNT_REJECTED", reply);
             return map("messageId", message.getId(), "reply", reply, "commandType", "AMOUNT_REJECTED");
         }
@@ -3899,7 +3899,7 @@ public class LotteryServiceImpl implements LotteryService {
     private Map<String, Object> betRejectedReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO,
                                                   ServiceException ex) {
         String reason = playerFacingBetRejection(ex);
-        String reply = robotReplyTemplate.betRejected(member.getName(), reason);
+        String reply = robotReplyTemplate.betRejected(member.getName(), reqVO.getContent(), reason);
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError(value(ex.getMessage(), reason));

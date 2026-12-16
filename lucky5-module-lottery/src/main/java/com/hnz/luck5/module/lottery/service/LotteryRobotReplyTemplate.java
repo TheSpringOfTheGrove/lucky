@@ -209,9 +209,10 @@ public class LotteryRobotReplyTemplate {
                 + "\n【您目前】：" + number(balance);
     }
 
-    public String betRejected(String memberName, String reason) {
+    public String betRejected(String memberName, String content, String reason) {
         if ("指令错误".equals(reason)) {
-            return "@" + memberName + "\n指令错误";
+            String original = content == null ? "" : content.strip();
+            return "@" + memberName + "\n[" + original + "]\n交房源样式错误";
         }
         return "@" + memberName + "\n下注失败\n" + reason;
     }
