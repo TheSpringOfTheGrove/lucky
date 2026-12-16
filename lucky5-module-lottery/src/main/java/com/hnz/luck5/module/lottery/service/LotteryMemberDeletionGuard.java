@@ -48,13 +48,10 @@ public class LotteryMemberDeletionGuard {
         if (member == null) return DeletionCheck.missing();
 
         List<String> reasons = new ArrayList<>();
-        IssueDO openIssue = DataPermissionUtils.executeIgnore(() -> issueMapper.selectOne(
-                new LambdaQueryWrapper<IssueDO>().eq(IssueDO::getUserId, userId)
-                        .eq(IssueDO::getStatus, "OPEN").isNotNull(IssueDO::getOpenedAt)
-                        .orderByDesc(IssueDO::getPeriod).last("LIMIT 1")));
-        // Either source can briefly lead the other during issue transitions. Deletion is destructive, so the
-        // conservative choice is to treat either an open room flag or a formally opened issue as active play.
-        boolean roomOpen = (state != null && Boolean.TRUE.equals(state.getRoomOpen())) || openIssue != null;
+        // The market issue keeps advancing even while the owner's room is closed. Therefore an OPEN issue only
+        // describes the external market schedule and must not by itself make the room appear open. Outstanding
+        // member orders are guarded separately below, so closing the room does not bypass settlement safety.
+        boolean roomOpen = state != null && Boolean.TRUE.equals(state.getRoomOpen());
         if (roomOpen) reasons.add("当前正在开盘，请先关闭房间");
 
         List<OrderDO> unresolved = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(
