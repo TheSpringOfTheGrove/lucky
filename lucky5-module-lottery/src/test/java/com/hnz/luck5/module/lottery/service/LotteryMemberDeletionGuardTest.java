@@ -2,6 +2,7 @@ package com.hnz.luck5.module.lottery.service;
 
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
+import com.hnz.luck5.module.lottery.dal.dataobject.SystemStateDO;
 import com.hnz.luck5.module.lottery.dal.mysql.AmountRecordMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.AutoProxyExecutionMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.IssueMapper;
@@ -22,6 +23,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,7 +48,6 @@ class LotteryMemberDeletionGuardTest {
         unresolved.setStatus("未开奖");
         when(memberMapper.selectOne(any())).thenReturn(member);
         when(systemStateMapper.selectOne(any())).thenReturn(null);
-        when(issueMapper.selectOne(any())).thenReturn(null);
         when(orderMapper.selectList(any())).thenReturn(List.of(unresolved));
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(amountRecordMapper.selectCount(any())).thenReturn(0L);
@@ -64,7 +65,6 @@ class LotteryMemberDeletionGuardTest {
         MemberDO member = member();
         when(memberMapper.selectOne(any())).thenReturn(member);
         when(systemStateMapper.selectOne(any())).thenReturn(null);
-        when(issueMapper.selectOne(any())).thenReturn(null);
         when(orderMapper.selectList(any())).thenReturn(List.of());
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(amountRecordMapper.selectCount(any())).thenReturn(0L);
@@ -74,6 +74,46 @@ class LotteryMemberDeletionGuardTest {
 
         assertThat(result.allowed()).isTrue();
         assertThat(result.reasons()).isEmpty();
+    }
+
+    @Test
+    void allowsMemberWhenRoomIsClosedWithoutConsultingMarketIssue() {
+        MemberDO member = member();
+        SystemStateDO state = new SystemStateDO();
+        state.setRoomOpen(false);
+        when(memberMapper.selectOne(any())).thenReturn(member);
+        when(systemStateMapper.selectOne(any())).thenReturn(state);
+        when(orderMapper.selectList(any())).thenReturn(List.of());
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+        when(amountRecordMapper.selectCount(any())).thenReturn(0L);
+        when(autoProxyExecutionMapper.selectCount(any())).thenReturn(0L);
+
+        LotteryMemberDeletionGuard.DeletionCheck result = guard.check(7L, member.getId(), false);
+
+        assertThat(result.allowed()).isTrue();
+        assertThat(result.roomOpen()).isFalse();
+        assertThat(result.reasons()).doesNotContain("当前正在开盘，请先关闭房间");
+        verifyNoInteractions(issueMapper);
+    }
+
+    @Test
+    void blocksMemberWhenOwnerRoomIsOpen() {
+        MemberDO member = member();
+        SystemStateDO state = new SystemStateDO();
+        state.setRoomOpen(true);
+        when(memberMapper.selectOne(any())).thenReturn(member);
+        when(systemStateMapper.selectOne(any())).thenReturn(state);
+        when(orderMapper.selectList(any())).thenReturn(List.of());
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+        when(amountRecordMapper.selectCount(any())).thenReturn(0L);
+        when(autoProxyExecutionMapper.selectCount(any())).thenReturn(0L);
+
+        LotteryMemberDeletionGuard.DeletionCheck result = guard.check(7L, member.getId(), false);
+
+        assertThat(result.allowed()).isFalse();
+        assertThat(result.roomOpen()).isTrue();
+        assertThat(result.reasons()).contains("当前正在开盘，请先关闭房间");
+        verifyNoInteractions(issueMapper);
     }
 
     private MemberDO member() {
