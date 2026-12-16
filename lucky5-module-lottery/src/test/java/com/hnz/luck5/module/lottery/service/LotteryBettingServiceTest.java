@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LotteryBettingServiceTest {
@@ -987,14 +988,86 @@ class LotteryBettingServiceTest {
     }
 
     @Test
-    void bareSiblingFilterMeansTwoSiblingsInCombinedCommand() {
+    void rejectsBareSumFilterWithoutPositionsOrNumberCount() {
+        String command = "四定千百合123456789千百十个合123567890合357两数合127"
+                + "三数合3456含573除三重除三重除双双重除三兄弟除对数698各0.1";
+
+        assertThatThrownBy(() -> service.parse(command, odds)).hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void supportsSinglePoolPairedFourFixedReferenceCommands() {
+        String first = "配1278四定取个123456789两数合0246三数合2378除大小大大"
+                + "除+双双双取千百十个合012345689含01567各0.1";
+        String second = "配1278四定取个023456789两数合0248三数合2378除大小大大"
+                + "除+双双双取千百十个合012345789含01567各0.1";
+
+        assertThat(service.parse(first, odds)).hasSize(4_923);
+        assertThat(service.parse(second, odds)).hasSize(4_565);
+        assertThat(service.parse(first + "，" + second, odds)).hasSize(9_488);
+    }
+
+    @Test
+    void groupsAdjacentExplicitPositionSumExclusions() {
+        String command = "除个1四定除千百十合6除千百十个合6三数合35467两数合2468"
+                + "除大大大小除四重三兄弟除值12取配23058配27469各1";
+
+        assertThat(service.parse(command, odds)).hasSize(5_375);
+    }
+
+    @Test
+    void matchesReferenceComplexPairedFourAttributeFilters() {
+        assertThat(List.of(
+                betCount("配0134四定百012345689取千百十个合123456789两数合6208除小小小+"
+                        + "除单双小双三数合01234除四兄弟取千百合012345678取值7值27取两兄弟各0.3"),
+                betCount("配0134四定千012345689取千百十个合023456789两数合6408除小小小+"
+                        + "除单双小双三数合01234除四兄弟取千百合012345678取值7值27取两兄弟除对数13各1.1"),
+                betCount("配0246四定千012456789取千百十个合123456789两数合6408除+双双双"
+                        + "除双单小单三数合12340除四兄弟两双重取千百合002345679各1.9"),
+                betCount("配0246四定千012456789取千百十个合123456789两数合6408除+双双双"
+                        + "除双单小单三数合12340除四兄弟两双重取千百合002345679取两兄弟各1.9"),
+                betCount("配1324四定千0123456789取千百十个合123456789两数合6248除单单+单"
+                        + "除单双小双三数合56789除四兄弟两双重取千百合0123456789除对数79各2"),
+                betCount("配3519四定千023456789取千百十个合012345678两数合6408除小小小+"
+                        + "除单双小单三数合56789除四兄弟两双重取千百合0123456789除对数04各0.5"),
+                betCount("配5679四定十123456789取千百十个合012456789两数合6408除+小小小"
+                        + "除双单小单三数合1234除四兄弟两双重取千百合023456789各1.9"),
+                betCount("配5679四定十123456789取千百十个合012456789两数合6408除+小小小"
+                        + "除双单小单三数合1234除四兄弟两双重取千百合023456789取两兄弟各1.9"),
+                betCount("配5689四定千0123456789取千百十个合012345678两数合6208除单单+单"
+                        + "除单双小双三数合56789除四兄弟两双重取千百合0123456789除对数27各2"),
+                betCount("配5689四定十123456789取千百十个合012456789两数合6408除+小小小"
+                        + "除双单小单三数合1234除四兄弟两双重取千百合013456789各1.9"),
+                betCount("配5789四定千0123456789取千百十个合123456789两数合6248除单单+单"
+                        + "除单双小双三数合56789除四兄弟两双重取千百合012345678除对数13各2.9"),
+                betCount("配6785四定千012345679取千百十个合023456789两数合6248除小小小+"
+                        + "除单双小双三数合01234除四兄弟取千百合012346789除对数24各2"),
+                betCount("配6789四定千012345689取千百十个合023456789两数合6408除小小小+"
+                        + "除单双小双三数合01234除四兄弟取千百合012345678取值7值27除对数24各1")))
+                .containsExactly(3_121, 2_835, 3_979, 3_216, 5_384, 4_828, 4_916,
+                        3_404, 5_189, 4_879, 4_797, 4_658, 4_363);
+    }
+
+    @Test
+    void rejectsRepeatedReverseAndMalformedSiblingTokens() {
+        assertThatThrownBy(() -> service.parse("15869全倒全倒各0.3", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("四定千百合234567890千百十个合14725896两数合356"
+                + "千合234567890三数合3456取两弟除四重除两双重除三重除对数35除全单各0.6", odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    private int betCount(String command) {
+        return service.parse(command, odds).size();
+    }
+
+    @Test
+    void rejectsBareSiblingFilterWithoutExplicitCount() {
         String prefix = "除2配2四定除千百十个合1两数合0246三数合56789";
         String suffix = "除三兄弟值范围7-29排除39除两对数各1";
-        assertThat(service.parse(prefix + "取兄弟" + suffix, odds))
-                .extracting(LotteryBettingService.ParsedBet::selection)
-                .containsExactlyElementsOf(service.parse(prefix + "取两兄弟" + suffix, odds)
-                        .stream().map(LotteryBettingService.ParsedBet::selection).toList());
-        assertThat(service.parse(prefix + "取兄弟" + suffix, odds)).hasSize(1_536);
+        assertThatThrownBy(() -> service.parse(prefix + "取兄弟" + suffix, odds))
+                .hasMessageContaining("无法识别");
+        assertThat(service.parse(prefix + "取两兄弟" + suffix, odds)).hasSize(1_536);
     }
 
     @Test
@@ -1044,7 +1117,7 @@ class LotteryBettingServiceTest {
         String prefix = "除2配2四定除千百十个合1两数合0246三数合56789";
         String command = prefix + "值范围7-29排除39除两对数各0.3\n"
                 + prefix + "除三兄弟值范围7-28排除39除两对数各0.5\n"
-                + prefix + "取兄弟除三兄弟值范围7-29排除39除两对数各1";
+                + prefix + "取两兄弟除三兄弟值范围7-29排除39除两对数各1";
         List<LotteryBettingService.ParsedCommand> parsed = service.parseCommands(command, odds);
         assertThat(parsed).extracting(item -> item.items().size()).containsExactly(2_988, 2_532, 1_536);
         assertThat(parsed.stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(7_056);
@@ -1403,6 +1476,62 @@ class LotteryBettingServiceTest {
                 .isEqualByComparingTo("64.0");
         assertThat(service.parse(pairedPrefix + "除百3十7各.1", odds)).hasSize(5_748);
         assertThat(service.parse(pairedPrefix + "除百3各.1", odds)).hasSize(5_249);
+    }
+
+    @Test
+    void matchesReferenceDuplicateExcludedSumsAndImplicitTailPositionBranch() {
+        String duplicateExcludedSum = "除千3四定含02689两数合56789三数合01234"
+                + "除千百十个合9除对数27除四兄弟除大小单单值5值32除千百十个合5各0.1";
+        String implicitTailPosition = "四定含23470除三兄弟两数合089三数合01234"
+                + "取值9值28除大大单大除对数16十9各.5";
+
+        assertThat(service.parse(duplicateExcludedSum, odds)).hasSize(6_248);
+        assertThat(service.parse(implicitTailPosition, odds)).hasSize(835);
+        assertThat(service.parse(implicitTailPosition.replace("十9各", "除十9各"), odds)).hasSize(5_093);
+    }
+
+    @Test
+    void rejectsReferenceRoomMalformedStructuralTokens() {
+        List<String> malformed = List.of(
+                "1680各003",
+                "头百合2468各200",
+                "129头15各50",
+                "459千3456四定各0.5",
+                "四定取配53478配03489三重两双重除对数27各0.1",
+                "千百十个01385769千百十个除四兄弟各0.1",
+                "除千1470百2589十3691个2584四定除三兄弟兄弟各0.1",
+                "四定千百合234567860除四重大除两双重各0.3",
+                "1111各0.99",
+                "0011122233344455566677788899倒配13456789配2345678四定"
+                        + "两数合2345671三数合345678取值8-36含234679除单单大单取兄弟除四兄弟各.1",
+                "123456789千021456789百01238479十012345679个。含01349千十合012345789"
+                        + "千个合123456789百十合012456789除三重除两双重取值5值30除三兄弟取两兄弟各0.1"
+                        + "123456789千021456789百01238479十012345679个。含01349千十合012345789"
+                        + "千个合123456789百十合012456789除三重除两双重取值5值30除三兄弟各0.1",
+                "千百十个1234567890两数合123三数合12345含123除千9千百合120456789"
+                        + "十个合123406789千百十个合123456709除四兄弟除三重除两双重取两兄弟各0.1",
+                "23456780千1234567890百1234567890十除三重除对数两数合8460"
+                        + "三数合2345678907各1",
+                "923456780千1234567890百1234567890十三定除三重除对数两数合8460"
+                        + "三数合2345678907各1",
+                "923456780千1234567890百1234567890十除三重两数合8460三数合2345678907各1",
+                "4376各0.57364各0.57364各0.57364各0.53746各0.53746各0.5"
+                        + "4376各0.54376各0.57364各0.53647各0.57364各0.56437各0.5",
+                "7750倒各.8\n0057倒各.8",
+                "四定两数合028三数合12340取值9值28含34697除千5除两双重除三重"
+                        + "取两兄弟除对数27除十8各0.5",
+                "千123456970十230456789个239567810除三重除全单全双两数合23401"
+                        + "三数合123457890各0.1",
+                "01256789千百十02468除三重四重除四兄弟两双重各0.1",
+                "除配0配0四定千百合123890567千百十个合1472580千合147250863"
+                        + "两数合565含135三数合3456除三兄弟除两双重三重四重除对数357各0.5",
+                "除配0配0四定千百合123890567千百十个合147580963两数合356除含1"
+                        + "三数合3456三兄弟除两双重三重四重除对数357各0.3",
+                "51497四定各1");
+
+        malformed.forEach(command -> assertThat(catchThrowable(() -> service.parse(command, odds)))
+                .as(command)
+                .hasMessageContaining("无法识别"));
     }
 
     private OddDO odd(String code, String play, String rate) {
