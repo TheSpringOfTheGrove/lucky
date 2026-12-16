@@ -3859,7 +3859,7 @@ public class LotteryServiceImpl implements LotteryService {
     private Map<String, Object> betRejectedReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO,
                                                   ServiceException ex) {
         String reason = playerFacingBetRejection(ex);
-        String reply = robotReplyTemplate.betRejected(member.getName(), reason);
+        String reply = robotReplyTemplate.betRejected(member.getName(), reqVO.getContent(), reason);
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError(value(ex.getMessage(), reason));
