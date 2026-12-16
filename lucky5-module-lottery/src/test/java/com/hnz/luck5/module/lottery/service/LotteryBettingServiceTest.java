@@ -169,6 +169,14 @@ class LotteryBettingServiceTest {
                 .hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("123走456三定错误各1", odds))
                 .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse(
+                "除千14709百2587百3690三定取千百合1234567809千百十合183456790"
+                        + "两数合23456含23456取值3值22各0.1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse(
+                "千62457890百234567890十123456790个12567890四定两数合025"
+                        + "除两双重三重取除三兄弟各0.3", odds))
+                .hasMessageContaining("无法识别");
     }
 
     @Test
@@ -766,6 +774,13 @@ class LotteryBettingServiceTest {
                         "X10X", "X11X", "X12X", "X13X", "X14X", "X15X", "X16X", "X17X", "X18X", "X19X",
                         "XX10", "XX11", "XX12", "XX13", "XX14", "XX15", "XX16", "XX17", "XX18", "XX19",
                         "0XX1", "1XX1", "2XX1", "3XX1", "4XX1", "5XX1", "6XX1", "7XX1", "8XX1", "9XX1");
+        List<LotteryBettingService.ParsedBet> singleDigitUpper = service.parse("3上奖各1", odds);
+        assertThat(singleDigitUpper).hasSize(40);
+        assertThat(service.parse("3上奖二定各1", odds))
+                .containsExactlyInAnyOrderElementsOf(singleDigitUpper);
+        assertThat(service.parse("3上奖两定各1", odds))
+                .containsExactlyInAnyOrderElementsOf(singleDigitUpper);
+        assertThat(service.parse("12上奖二定各1", odds)).hasSize(12);
         assertThat(service.parse("8上奖114组各1", odds)).hasSize(114)
                 .allSatisfy(item -> assertThat(item.play()).isEqualTo("四定位"));
         assertThat(service.parse("两定上奖7全倒1579各1", odds)).hasSize(36);
@@ -938,6 +953,37 @@ class LotteryBettingServiceTest {
         assertThat(service.parse(first, odds)).hasSize(3_928);
         assertThat(service.parse(second, odds)).hasSize(4_040);
         assertThat(service.parse(first + second, odds)).hasSize(7_968);
+    }
+
+    @Test
+    void appliesAllAttributeFiltersToEveryActivePosition() {
+        String filters = "除三重除全单两数合23451三数合123456780各0.1";
+        String first = "千123459678百1230456789个234567180" + filters;
+        List<String> commands = List.of(
+                first,
+                "千123456798百1234506789个234567810" + filters,
+                "千123456798百1234560789个234567810" + filters,
+                "千123456798百1234567089个234567810" + filters,
+                "千123456798百1234560789个234567810" + filters,
+                "千123456798百1234506789个234567810" + filters,
+                "千123456789百1234506789个234567810" + filters,
+                "千123456798百1230456789个234567810" + filters,
+                "千123456798百1234056789个234567810" + filters,
+                "千123456789百1230456789个234567810" + filters,
+                "千123456789百1234056789个234567810" + filters,
+                "千123456978百1203456789个234567810" + filters,
+                "千123456978百1230456789个234567810" + filters);
+
+        assertThat(service.parse(first, odds)).hasSize(572);
+        assertThat(service.parse(String.join("", commands), odds)).hasSize(7_436);
+    }
+
+    @Test
+    void supportsExcludedRotatedPoolsInsidePositionFilterChain() {
+        String command = "除千14703百2587十3690三定取千百合1234567809"
+                + "千百十合183456790除配16配27配05两数合23456含23456取值3值22各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(620);
     }
 
     @Test
