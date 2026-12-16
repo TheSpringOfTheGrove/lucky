@@ -146,11 +146,11 @@ class LotteryRobotReplyTemplateTest {
         assertThat(template.marketBalanceNotEnough("露露"))
                 .isEqualTo("@露露\n余额不足")
                 .doesNotContain("盘口", "外盘");
-        assertThat(template.betRejected("露露", "当前玩法暂不可用"))
+        assertThat(template.betRejected("露露", "大1各1", "当前玩法暂不可用"))
                 .isEqualTo("@露露\n下注失败\n当前玩法暂不可用")
                 .doesNotContain("盘口", "外盘");
-        assertThat(template.betRejected("露露", "指令错误"))
-                .isEqualTo("@露露\n指令错误");
+        assertThat(template.betRejected("财神爷", "大大小小小小各1", "指令错误"))
+                .isEqualTo("@财神爷\n[大大小小小小各1]\n交房源样式错误");
     }
 
     @Test
