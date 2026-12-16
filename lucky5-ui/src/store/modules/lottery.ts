@@ -96,6 +96,11 @@ const defaultSwitchLabels: Record<SwitchKey, string> = {
   imageBold: '图加粗'
 }
 
+export const isLucky5BootstrapExemptRoute = () => {
+  if (typeof window === 'undefined') return false
+  return window.location.pathname.replace(/\/+$/, '').endsWith('/lucky5/chima-records')
+}
+
 const useLucky5StoreBase = defineStore('lucky5', {
   state: () => ({
     loaded: false,
@@ -235,7 +240,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
         this.loaded = true
         this.connectRealtime()
       } catch (error: any) {
-        ElMessage.error(error?.message || '后台数据加载失败')
+        // Axios 已统一展示前台请求错误；这里不重复弹出原始 timeout 文本。
+        console.warn('[Lucky5] 后台数据加载失败', {
+          message: error?.message || String(error),
+          loadedAt: new Date().toISOString()
+        })
       } finally {
         this.loading = false
       }
@@ -334,7 +343,9 @@ const useLucky5StoreBase = defineStore('lucky5', {
       if (this.marketConnectionRefreshing) return false
       this.marketConnectionRefreshing = true
       try {
-        const connection = await getMarketConnectionSnapshotApi()
+        const { alertValue, bossMode, ...connection } = await getMarketConnectionSnapshotApi()
+        if (alertValue !== undefined) this.config.alertValue = Number(alertValue || 0)
+        if (bossMode !== undefined) this.config.bossMode = Boolean(bossMode)
         this.market.connection = { ...this.market.connection, ...connection }
         return true
       } catch {
@@ -402,11 +413,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
         this.rebateMembersRefreshing = false
       }
     },
-    async refreshChimaRecords() {
+    async refreshChimaRecords(silentError = false) {
       if (this.chimaRecordsRefreshing) return false
       this.chimaRecordsRefreshing = true
       try {
-        this.chimaRecords = await getChimaRecordsApi()
+        this.chimaRecords = await getChimaRecordsApi(silentError)
         return true
       } catch {
         return false
@@ -581,7 +592,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
       return this.perform(() => applyRebatesApi(), '返水已结算到会员余额')
     },
     clearChimaRecords(password: string) {
-      return this.perform(() => clearChimaRecordsApi(password), '吃码记录已清理')
+      return this.perform(
+        () => clearChimaRecordsApi(password),
+        '吃码记录已清理',
+        () => this.refreshChimaRecords(true)
+      )
     },
     saveFakeOrder(payload: Record<string, any>) {
       return this.perform(() => saveFakeOrderApi(payload), '预设订单已保存')
@@ -612,6 +627,12 @@ const useLucky5StoreBase = defineStore('lucky5', {
 export const useLucky5Store = (...args: Parameters<typeof useLucky5StoreBase>) => {
   const store = useLucky5StoreBase(...args)
   const userId = useUserStoreWithOut().getUser.id
-  if ((!store.loaded || store.loadedUserId !== userId) && !store.loading) void store.initialize()
+  if (
+    !isLucky5BootstrapExemptRoute() &&
+    (!store.loaded || store.loadedUserId !== userId) &&
+    !store.loading
+  ) {
+    void store.initialize()
+  }
   return store
 }

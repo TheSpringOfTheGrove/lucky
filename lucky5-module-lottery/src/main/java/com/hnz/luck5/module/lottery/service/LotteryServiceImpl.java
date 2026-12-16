@@ -847,7 +847,12 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     public Map<String, Object> getMarketConnectionSnapshot() {
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
-        return marketSyncService.connectionSnapshot(TenantContextHolder.getRequiredTenantId(), userId);
+        Map<String, Object> snapshot = new LinkedHashMap<>(
+                marketSyncService.connectionSnapshot(TenantContextHolder.getRequiredTenantId(), userId));
+        LotteryConfigDO config = findUserConfig(userId);
+        snapshot.put("alertValue", config == null ? ZERO : money(config.getAlertValue()));
+        snapshot.put("bossMode", config != null && bool(config.getBossMode()));
+        return snapshot;
     }
 
     @Override

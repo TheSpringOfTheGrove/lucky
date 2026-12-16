@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useLucky5Store } from '@/store/modules/lottery'
+import { isLucky5BootstrapExemptRoute, useLucky5Store } from '@/store/modules/lottery'
 import { useUserStore } from '@/store/modules/user'
 import alarmAudioUrl from '@/assets/audio/im/message-tip.mp3'
 import {
@@ -120,7 +120,7 @@ watch(insufficient, (current, previous) => {
 
 onMounted(async () => {
   document.addEventListener('pointerdown', playPendingAlarm)
-  await store.initialize()
+  if (!isLucky5BootstrapExemptRoute()) await store.initialize()
   if (canReadMarket.value) {
     await refreshAndAlarm()
     timer = setInterval(() => void refreshAndAlarm(), CHECK_INTERVAL)

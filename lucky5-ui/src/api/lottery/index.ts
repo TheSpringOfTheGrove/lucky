@@ -53,7 +53,7 @@ export interface LotteryOrderHistoryResult {
 }
 
 export const getLucky5Bootstrap = () =>
-  request.get<Record<string, any>>({ url: `${base}/bootstrap` })
+  request.get<Record<string, any>>({ url: `${base}/bootstrap`, timeout: 60_000 })
 
 export const initializeLotteryOwnerApi = (userId: number) =>
   request.post<Record<string, any>>({ url: `${base}/owners/${userId}/initialize` })
@@ -217,8 +217,8 @@ export const applyRebatesApi = () => request.post({ url: `${base}/rebates/apply`
 export const clearChimaRecordsApi = (password: string) =>
   request.post({ url: `${base}/chima-records/clear`, data: { password } })
 
-export const getChimaRecordsApi = () =>
-  request.get<Record<string, any>[]>({ url: `${base}/chima-records` })
+export const getChimaRecordsApi = (silentError = false) =>
+  request.get<Record<string, any>[]>({ url: `${base}/chima-records`, silentError })
 
 export const getOddsApi = () => request.get<Record<string, any>[]>({ url: `${base}/odds` })
 

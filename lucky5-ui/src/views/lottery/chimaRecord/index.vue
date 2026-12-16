@@ -43,8 +43,8 @@ watch(
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 const startRefresh = () => {
   if (refreshTimer) return
-  void store.refreshChimaRecords()
-  refreshTimer = setInterval(() => void store.refreshChimaRecords(), 2_000)
+  void store.refreshChimaRecords(false)
+  refreshTimer = setInterval(() => void store.refreshChimaRecords(true), 2_000)
 }
 const stopRefresh = () => {
   if (refreshTimer) clearInterval(refreshTimer)
