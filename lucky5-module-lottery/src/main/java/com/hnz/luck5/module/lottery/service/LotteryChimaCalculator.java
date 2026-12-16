@@ -26,14 +26,11 @@ public class LotteryChimaCalculator {
                 .filter(item -> !"BOT".equalsIgnoreCase(item.getMemberType()) && !Boolean.TRUE.equals(item.getAutoProxy()))
                 .filter(item -> bossMode || Boolean.TRUE.equals(item.getEatEnabled()))
                 .map(MemberDO::getId).collect(Collectors.toSet());
-        Map<String, LocalDateTime> memberClearedAt = new HashMap<>();
-        members.forEach(member -> memberClearedAt.put(member.getId(), member.getFlowClearedAt()));
         Map<String, BigDecimal[]> values = new HashMap<>();
         for (OrderDO order : orders) {
             if (!eatMembers.contains(order.getMemberId()) || "已退码".equals(order.getStatus())
                     || "AUTO_PROXY".equals(order.getOrderType())
-                    || before(order.getCreateTime(), chimaClearedAt)
-                    || before(order.getCreateTime(), memberClearedAt.get(order.getMemberId()))) {
+                    || before(order.getCreateTime(), chimaClearedAt)) {
                 continue;
             }
             BigDecimal[] totals = values.computeIfAbsent(order.getPeriod(), ignored -> new BigDecimal[]{ZERO, ZERO});
@@ -48,15 +45,12 @@ public class LotteryChimaCalculator {
     public List<PeriodChima> calculateRoutes(List<OrderDO> orders, List<MemberDO> members,
                                              List<MarketRouteItemDO> routes, LocalDateTime chimaClearedAt) {
         Map<String, OrderDO> ordersById = orders.stream().collect(Collectors.toMap(OrderDO::getId, item -> item));
-        Map<String, LocalDateTime> memberClearedAt = new HashMap<>();
-        members.forEach(member -> memberClearedAt.put(member.getId(), member.getFlowClearedAt()));
         Map<String, BigDecimal[]> values = new HashMap<>();
         for (MarketRouteItemDO route : routes) {
             OrderDO order = ordersById.get(route.getOrderId());
             if (order == null || "已退码".equals(order.getStatus()) || "AUTO_PROXY".equals(order.getOrderType())
                     || value(route.getLocalAmount()).signum() <= 0
-                    || before(order.getCreateTime(), chimaClearedAt)
-                    || before(order.getCreateTime(), memberClearedAt.get(order.getMemberId()))) {
+                    || before(order.getCreateTime(), chimaClearedAt)) {
                 continue;
             }
             BigDecimal[] totals = values.computeIfAbsent(order.getPeriod(), ignored -> new BigDecimal[]{ZERO, ZERO});

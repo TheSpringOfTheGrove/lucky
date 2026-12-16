@@ -4109,7 +4109,10 @@ public class LotteryServiceImpl implements LotteryService {
                 .and(query -> query.isNull(OrderDO::getOrderType)
                         .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY));
         if (member.getFlowClearedAt() != null) {
-            orderQuery.ge(OrderDO::getCreateTime, member.getFlowClearedAt());
+            LocalDateTime clearedAt = member.getFlowClearedAt();
+            orderQuery.and(query -> query.ge(OrderDO::getSettledAt, clearedAt)
+                    .or(legacy -> legacy.isNull(OrderDO::getSettledAt)
+                            .ge(OrderDO::getCreateTime, clearedAt)));
         }
         List<OrderDO> orders = DataPermissionUtils.executeIgnore(() -> orderMapper.selectList(orderQuery));
 

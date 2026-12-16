@@ -153,6 +153,149 @@ class LotteryRebateCalculatorTest {
     }
 
     @Test
+    void includesOrderCreatedBeforeClearWhenItSettlesAfterClear() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(clearedAt);
+        OrderDO order = order("LATE-SETTLEMENT", clearedAt.minusMinutes(10));
+        order.setSettledAt(clearedAt.plusMinutes(1));
+        order.setAmount(new BigDecimal("100"));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(order),
+                Map.of(), List.of(), false);
+
+        assertThat(result.normalBet()).isEqualByComparingTo("100.00");
+        assertThat(result.pendingNormalBet()).isEqualByComparingTo("100.00");
+        assertThat(result.totalAmount()).isEqualByComparingTo("1.00");
+    }
+
+    @Test
+    void claimingSettledFlowDoesNotConsumeAnUnsettledOrderThatSettlesLater() {
+        LocalDateTime firstClear = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(firstClear);
+        OrderDO settled = order("SETTLED", firstClear.minusMinutes(10));
+        settled.setSettledAt(firstClear.plusMinutes(1));
+        settled.setAmount(new BigDecimal("100"));
+        OrderDO pending = pendingOrder("PENDING", firstClear.minusMinutes(5), "50");
+
+        LotteryRebateCalculator.RebateResult first = calculator.calculate(member, List.of(settled, pending),
+                Map.of(), List.of(), false);
+        assertThat(first.pendingNormalBet()).isEqualByComparingTo("100.00");
+
+        RebateRecordDO firstClaim = rebate("100", "0", firstClear.plusMinutes(2));
+        LocalDateTime secondClear = firstClear.plusMinutes(3);
+        member.setFlowClearedAt(secondClear);
+        pending.setStatus("未中奖");
+        pending.setSettledAt(secondClear.plusMinutes(1));
+
+        LotteryRebateCalculator.RebateResult second = calculator.calculate(member, List.of(settled, pending),
+                Map.of(), List.of(firstClaim), false);
+
+        assertThat(second.normalBet()).isEqualByComparingTo("50.00");
+        assertThat(second.pendingNormalBet()).isEqualByComparingTo("50.00");
+        assertThat(second.totalAmount()).isEqualByComparingTo("0.50");
+    }
+
+    @Test
+    void repeatedZeroClaimsDoNotLoseAnOrderThatSettlesAfterTheLatestClear() {
+        LocalDateTime firstClear = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(firstClear);
+        OrderDO pending = pendingOrder("PENDING", firstClear.minusMinutes(5), "70");
+
+        assertThat(calculator.calculate(member, List.of(pending), Map.of(), List.of(), false).totalAmount()).isZero();
+        member.setFlowClearedAt(firstClear.plusMinutes(1));
+        assertThat(calculator.calculate(member, List.of(pending), Map.of(), List.of(), false).totalAmount()).isZero();
+        member.setFlowClearedAt(firstClear.plusMinutes(2));
+        assertThat(calculator.calculate(member, List.of(pending), Map.of(), List.of(), false).totalAmount()).isZero();
+
+        pending.setStatus("未中奖");
+        pending.setSettledAt(firstClear.plusMinutes(3));
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(pending),
+                Map.of(), List.of(), false);
+
+        assertThat(result.pendingNormalBet()).isEqualByComparingTo("70.00");
+        assertThat(result.totalAmount()).isEqualByComparingTo("0.70");
+    }
+
+    @Test
+    void settledAndClaimedBeforeClearCannotBeRebatedAgain() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 10);
+        MemberDO member = member(clearedAt);
+        OrderDO order = order("OLD", clearedAt.minusMinutes(20));
+        order.setSettledAt(clearedAt.minusMinutes(10));
+        order.setAmount(new BigDecimal("100"));
+        RebateRecordDO claimed = rebate("100", "0", clearedAt.minusMinutes(5));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(order),
+                Map.of(), List.of(claimed), false);
+
+        assertThat(result.normalBet()).isZero();
+        assertThat(result.pendingNormalBet()).isZero();
+        assertThat(result.totalAmount()).isZero();
+    }
+
+    @Test
+    void cancelledOrderNeverParticipatesInRebate() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(clearedAt);
+        OrderDO cancelled = order("CANCELLED", clearedAt.plusMinutes(1));
+        cancelled.setStatus("已退码");
+        cancelled.setAmount(new BigDecimal("100"));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(cancelled),
+                Map.of(), List.of(), false);
+
+        assertThat(result.normalBet()).isZero();
+        assertThat(result.totalAmount()).isZero();
+    }
+
+    @Test
+    void autoProxyOrderNeverParticipatesForARealMember() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(clearedAt);
+        OrderDO autoProxy = order("AUTO", clearedAt.plusMinutes(1));
+        autoProxy.setOrderType("AUTO_PROXY");
+        autoProxy.setAmount(new BigDecimal("100"));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(autoProxy),
+                Map.of(), List.of(), false);
+
+        assertThat(result.normalBet()).isZero();
+        assertThat(result.totalAmount()).isZero();
+    }
+
+    @Test
+    void existingRebateRecordPreventsDuplicatePayment() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(clearedAt);
+        OrderDO order = order("SETTLED", clearedAt.minusMinutes(5));
+        order.setSettledAt(clearedAt.plusMinutes(1));
+        order.setAmount(new BigDecimal("100"));
+        RebateRecordDO claimed = rebate("100", "0", clearedAt.plusMinutes(2));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(order),
+                Map.of(), List.of(claimed), false);
+
+        assertThat(result.normalBet()).isEqualByComparingTo("100.00");
+        assertThat(result.pendingNormalBet()).isZero();
+        assertThat(result.totalAmount()).isZero();
+    }
+
+    @Test
+    void legacySettledOrderWithoutSettledAtFallsBackToCreateTime() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 12, 0);
+        MemberDO member = member(clearedAt);
+        OrderDO legacy = order("LEGACY", clearedAt.plusMinutes(1));
+        legacy.setSettledAt(null);
+        legacy.setAmount(new BigDecimal("25"));
+
+        LotteryRebateCalculator.RebateResult result = calculator.calculate(member, List.of(legacy),
+                Map.of(), List.of(), false);
+
+        assertThat(result.pendingNormalBet()).isEqualByComparingTo("25.00");
+        assertThat(result.totalAmount()).isEqualByComparingTo("0.25");
+    }
+
+    @Test
     void automaticBotNeverParticipatesInRebate() {
         MemberDO member = member(null);
         member.setMemberType("BOT");
@@ -183,6 +326,15 @@ class LotteryRebateCalculatorTest {
         order.setMemberId("M-1");
         order.setStatus("已中奖");
         order.setCreateTime(createdAt);
+        order.setSettledAt(createdAt);
+        return order;
+    }
+
+    private OrderDO pendingOrder(String id, LocalDateTime createdAt, String amount) {
+        OrderDO order = order(id, createdAt);
+        order.setStatus("未开奖");
+        order.setSettledAt(null);
+        order.setAmount(new BigDecimal(amount));
         return order;
     }
 
