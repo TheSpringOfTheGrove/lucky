@@ -16,13 +16,13 @@ class LotteryChimaCalculatorTest {
     private final LotteryChimaCalculator calculator = new LotteryChimaCalculator();
 
     @Test
-    void onlyCountsEatOrdersAfterGlobalAndMemberClearBoundaries() {
+    void onlyCountsEatOrdersAfterChimaClearBoundaryAndIgnoresMemberFlowClear() {
         LocalDateTime now = LocalDateTime.now();
-        MemberDO eatMember = member("M-1", true, now.minusMinutes(2));
+        MemberDO eatMember = member("M-1", true, now);
         MemberDO normalMember = member("M-2", false, null);
         List<OrderDO> orders = List.of(
                 order("M-1", "100", "10", "20260809001", now.minusMinutes(3), "已中奖"),
-                order("M-1", "40", "5", "20260809002", now.minusSeconds(30), "已中奖"),
+                order("M-1", "40", "5", "20260809002", now.minusMinutes(1).plusSeconds(1), "已中奖"),
                 order("M-1", "20", "0", "20260809002", now.minusSeconds(20), "已退码"),
                 order("M-2", "99", "0", "20260809002", now.minusSeconds(10), "未开奖"));
 
@@ -52,7 +52,7 @@ class LotteryChimaCalculatorTest {
     @Test
     void bossModeCountsAllRealPlayerOrders() {
         LocalDateTime now = LocalDateTime.now();
-        MemberDO normalMember = member("M-1", false, null);
+        MemberDO normalMember = member("M-1", false, now.plusMinutes(1));
         OrderDO settledOrder = order("M-1", "100", "30", "20260809004", now, "已中奖");
 
         List<LotteryChimaCalculator.PeriodChima> result = calculator.calculate(List.of(settledOrder),
@@ -68,7 +68,7 @@ class LotteryChimaCalculatorTest {
     @Test
     void realMarketModeCountsOnlyLocallyEatenRouteAmountAndPayout() {
         LocalDateTime now = LocalDateTime.now();
-        MemberDO member = member("M-1", true, null);
+        MemberDO member = member("M-1", true, now.plusMinutes(1));
         OrderDO order = order("M-1", "100", "90", "20260811001", now, "已中奖");
         order.setId("O-1");
         MarketRouteItemDO localRoute = route("O-1", "40", "80");
@@ -81,6 +81,27 @@ class LotteryChimaCalculatorTest {
             assertThat(item.fakeAmount()).isEqualByComparingTo("40.00");
             assertThat(item.totalWin()).isEqualByComparingTo("80.00");
             assertThat(item.net()).isEqualByComparingTo("-40.00");
+        });
+    }
+
+    @Test
+    void realMarketModeStillHonorsIndependentChimaClearBoundary() {
+        LocalDateTime now = LocalDateTime.now();
+        MemberDO member = member("M-1", true, null);
+        OrderDO clearedOrder = order("M-1", "100", "90", "20260811001", now.minusMinutes(2), "已中奖");
+        clearedOrder.setId("O-1");
+        OrderDO currentOrder = order("M-1", "60", "10", "20260811002", now, "已中奖");
+        currentOrder.setId("O-2");
+
+        List<LotteryChimaCalculator.PeriodChima> result = calculator.calculateRoutes(
+                List.of(clearedOrder, currentOrder), List.of(member),
+                List.of(route("O-1", "40", "80"), route("O-2", "30", "5")), now.minusMinutes(1));
+
+        assertThat(result).singleElement().satisfies(item -> {
+            assertThat(item.period()).isEqualTo("20260811002");
+            assertThat(item.fakeAmount()).isEqualByComparingTo("30.00");
+            assertThat(item.totalWin()).isEqualByComparingTo("5.00");
+            assertThat(item.net()).isEqualByComparingTo("25.00");
         });
     }
 

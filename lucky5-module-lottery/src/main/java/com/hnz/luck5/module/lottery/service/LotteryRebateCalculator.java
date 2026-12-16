@@ -41,7 +41,8 @@ public class LotteryRebateCalculator {
         LocalDateTime clearedAt = member.getFlowClearedAt();
         for (OrderDO order : orders) {
             if (!member.getId().equals(order.getMemberId()) || !Set.of("已中奖", "未中奖").contains(order.getStatus())
-                    || "AUTO_PROXY".equals(order.getOrderType()) || beforeClear(order.getCreateTime(), clearedAt)) {
+                    || "AUTO_PROXY".equals(order.getOrderType())
+                    || beforeClear(rebateSettlementTime(order), clearedAt)) {
                 continue;
             }
             if (!separateDragonRebate && order.getAmount() != null) {
@@ -91,8 +92,14 @@ public class LotteryRebateCalculator {
                 partnerDragonAmount, money(partnerNormalAmount.add(partnerDragonAmount)));
     }
 
-    private boolean beforeClear(LocalDateTime createdAt, LocalDateTime clearedAt) {
-        return clearedAt != null && createdAt != null && createdAt.isBefore(clearedAt);
+    private LocalDateTime rebateSettlementTime(OrderDO order) {
+        // Current orders always persist settledAt. Fall back to createTime only for legacy settled rows
+        // so an older database cannot lose all rebate eligibility merely because that column is null.
+        return order.getSettledAt() != null ? order.getSettledAt() : order.getCreateTime();
+    }
+
+    private boolean beforeClear(LocalDateTime occurredAt, LocalDateTime clearedAt) {
+        return clearedAt != null && occurredAt != null && occurredAt.isBefore(clearedAt);
     }
 
     private BigDecimal value(BigDecimal value) {
