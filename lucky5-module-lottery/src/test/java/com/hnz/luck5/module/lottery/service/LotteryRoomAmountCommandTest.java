@@ -52,11 +52,11 @@ class LotteryRoomAmountCommandTest {
                 "processIncomingMessageInternal", request, "广西一哥");
 
         assertThat(result).containsEntry("commandType", "AMOUNT_REJECTED")
-                .containsEntry("reply", "@广西一哥\n指令错误");
+                .containsEntry("reply", "@广西一哥\n[下分 10000]\n交房源样式错误");
         ArgumentCaptor<MessageDO> saved = ArgumentCaptor.forClass(MessageDO.class);
         verify(messages).insert(saved.capture());
         assertThat(saved.getValue().getContent()).isEqualTo("下分 10000");
-        assertThat(saved.getValue().getReply()).isEqualTo("@广西一哥\n指令错误");
+        assertThat(saved.getValue().getReply()).isEqualTo("@广西一哥\n[下分 10000]\n交房源样式错误");
         verifyNoInteractions(amounts);
     }
 
