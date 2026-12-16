@@ -301,6 +301,33 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void rejectsOversizedStandaloneAttributeGroups() {
+        assertThatThrownBy(() -> service.parse("大大小小小小各1", odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void rejectsIncompleteQuickTranslationFilters() {
+        List<String> invalidCommands = List.of(
+                "配98617配23569四定千百合123456789千百十个合123567890两数合127三数合3456"
+                        + "含5739除四重除三重除双双除三兄弟除对数698各1",
+                "配98617配23569四定千百合123456789千百十个合123567890两数合127三数合3456"
+                        + "含268除四重除三重除双双除三兄弟除对数698各1",
+                "除配0配0四定千百合123456789千百十个合123567890两数合127三数合3456"
+                        + "除四重除三重除双双除四兄弟除对数698各1",
+                "除配0配0四定千百合123456789千百十个合123567890两数合1三数合3456"
+                        + "除四重除三重除双双除四兄弟除对数698各1",
+                "四定千百合123456789千百十个合123567890两数合127三数合3456含573"
+                        + "除四重除三重除双双取两兄弟除对数698各1",
+                "四定1234567890千百十个合123567890数合24680三数合3456"
+                        + "除四重除三除四兄弟各1");
+
+        invalidCommands.forEach(command -> assertThatThrownBy(() -> service.parse(command, odds))
+                .as(command)
+                .hasMessageContaining("无法识别"));
+    }
+
+    @Test
     void parsesFourCharacterFixedGroupsWithSharedAmount() {
         List<LotteryBettingService.ParsedCommand> commands = service.parseCommands(
                 "123*\n*123\n7*89\n**78各1；", odds);
