@@ -134,7 +134,8 @@ public class LotteryBettingService {
         }
         // Four consecutive size/parity attributes each constrain one fixed position.
         // Keep shorter combinations as independent basic bets.
-        Matcher fourAttributes = Pattern.compile("^([大小单双]{4})各(" + AMOUNT_VALUE_PATTERN + ")$")
+        Matcher fourAttributes = Pattern.compile(
+                "^([大小单双]{4})(?:[大小单双]{4})?各(" + AMOUNT_VALUE_PATTERN + ")$")
                 .matcher(content);
         if (fourAttributes.matches()) {
             StringBuilder positioned = new StringBuilder();
@@ -303,6 +304,10 @@ public class LotteryBettingService {
         }
 
         String expression = normalizeQuickTranslation(rawExpression);
+        DocBase implicitTailBranch = parseLegacyImplicitTailPositionBranch(expression);
+        if (implicitTailBranch != null) {
+            return documentBets(implicitTailBranch, perBetAmount, odds);
+        }
         DocBase base = parseDocumentBase(expression);
         if (base == null) return null;
         String filters = expression.substring(base.consumed());
@@ -311,6 +316,36 @@ public class LotteryBettingService {
         if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
         return documentBets(new DocBase(selections, base.play(), base.code(), expression.length()),
                 perBetAmount, odds);
+    }
+
+    /**
+     * The reference room has a legacy branch for an actionless position pool placed after an opposite-pair
+     * exclusion. Once a value-range take starts that branch, the earlier filter chain is no longer part of it;
+     * the opposite-pair token is positive and the trailing position token is negative. An explicit 取/除 before
+     * the position pool does not use this compatibility branch.
+     */
+    private DocBase parseLegacyImplicitTailPositionBranch(String expression) {
+        Matcher mode = Pattern.compile("^([二三四])定").matcher(expression);
+        if (!mode.find()) return null;
+        Matcher tail = Pattern.compile("((?:(?:头|千|百|十|尾|个)+[0-9]+)+)$").matcher(expression);
+        if (!tail.find() || tail.start() == 0) return null;
+        char preceding = expression.charAt(tail.start() - 1);
+        if (preceding == '取' || preceding == '除') return null;
+
+        String beforeTail = expression.substring(0, tail.start());
+        int valueBranch = beforeTail.lastIndexOf("取值");
+        int excludedOpposite = beforeTail.lastIndexOf("除对数");
+        if (valueBranch < mode.end() || excludedOpposite < valueBranch) return null;
+
+        String filters = beforeTail.substring(valueBranch);
+        int branchOpposite = filters.lastIndexOf("除对数");
+        filters = filters.substring(0, branchOpposite) + "取对数"
+                + filters.substring(branchOpposite + "除对数".length());
+        String branchExpression = mode.group() + filters + "除" + tail.group(1);
+        int count = CHINESE_COUNT.get(mode.group(1).charAt(0));
+        List<String> selections = applyFilters(fullFixedSpace(count), branchExpression);
+        if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
+        return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", expression.length());
     }
 
     private List<ParsedBet> documentBets(DocBase base, BigDecimal amount, List<OddDO> odds) {
@@ -329,9 +364,111 @@ public class LotteryBettingService {
     }
 
     private void validateQuickTranslationStructure(String content) {
+        if (content.matches("^[0-9]{1,4}各0[0-9]+$")) {
+            throw exception(BET_CONTENT_INVALID);
+        }
+        if (content.matches("^[0-9]{1,4}各\\.[0-9]+$")) {
+            throw exception(BET_CONTENT_INVALID);
+        }
+        Matcher positionPool = Pattern.compile("(?:头|千|百|十|尾|个|五)+([0-9]+)")
+                .matcher(content);
+        while (positionPool.find()) {
+            String digits = positionPool.group(1);
+            if (digits.chars().distinct().count() != digits.length()) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+        }
+        Matcher numberSumPool = Pattern.compile("(?:两|三|四)数合([0-9]+)")
+                .matcher(content);
+        while (numberSumPool.find()) {
+            String digits = numberSumPool.group(1);
+            if (digits.chars().distinct().count() != digits.length()) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+        }
+        boolean positionFirstWalkWithoutMode = Pattern.compile(
+                "^(?:头|千|百|十|尾|个)+[0-9]+走[0-9]+(?=(?:各|=))")
+                .matcher(content).find();
+        boolean reverseModeJunk = Pattern.compile("倒(?:两|一|二|三|四)定[0-9]+").matcher(content).find();
+        boolean bareShapePrefix = Pattern.compile("^(?:两双重|双双重|双重|三重|四重|(?:二|两|三|四)?兄弟)")
+                .matcher(content).find();
+        boolean malformedValue = Pattern.compile("值0[0-9]+").matcher(content).find();
+        boolean malformedSumJoin = content.contains("合两数合") || content.contains("合二数合")
+                || content.contains("合三数合") || content.contains("合四数合");
+        boolean implicitMultiDigitUpper = Pattern.compile("^[0-9]{2,}上奖(?:各|=)").matcher(content).find();
+        boolean malformedBrother = Pattern.compile("(?:取|除)(?:二|两|三|四)?兄(?!弟)|弟弟|(?:二|两|三|四){2,}兄弟")
+                .matcher(content).find();
+        boolean duplicateSumPosition = Pattern.compile("([头千百十尾个五])\\1+合").matcher(content).find();
+        boolean danglingPositionAction = Pattern.compile("(?:取|除)(?:头|千|百|十|尾|个|五)+(?:取|除)")
+                .matcher(content).find();
+        boolean leadingJunkBeforePositionAction = Pattern.compile("^[0-9]+(?:取|除)(?:头|千|百|十|尾|个|五)")
+                .matcher(content).find();
+        boolean malformedRepeat = content.contains("二重");
+        boolean missingReverseMode = Pattern.compile("倒[一二三四两](?!定)").matcher(content).find();
+        boolean modeWithoutBase = Pattern.compile("^[二三四]定(?:各|=)").matcher(content).find();
+        boolean danglingAction = Pattern.compile("(?:取|除)(?=各|=)").matcher(content).find();
+        boolean mixedHeadSumAlias = Pattern.compile("^头(?:百|十|尾|个|五)+合").matcher(content).find();
+        boolean isolatedLeadingPositionPool = Pattern.compile(
+                "^[0-9]+(?:头|千|百|十|尾|个|五)[0-9]+(?=(?:取|除|含|值|各|=))")
+                .matcher(content).find();
+        boolean leadingPoolBeforeExplicitMode = !content.contains("配") && Pattern.compile(
+                "^[0-9]+(?:(?:头|千|百|十|尾|个|五)+[0-9]+)+(?:四定|四字定)")
+                .matcher(content).find();
+        boolean unscopedShapeAfterPairing = Pattern.compile(
+                "(?:取|除)配[0-9]+(?:配[0-9]+)+(?:两双重|双双重|双重|三重|四重)")
+                .matcher(content).find();
+        boolean danglingPositionLabels = Pattern.compile(
+                "(?:头|千|百|十|尾|个|五){2,}[0-9]+(?:头|千|百|十|尾|个|五){2,}(?=(?:取|除|含|值|各|=))")
+                .matcher(content).find();
+        boolean duplicatedBareBrother = content.contains("兄弟兄弟");
+        boolean attributeAfterRepeat = Pattern.compile("(?:两双重|双双重|双重|三重|四重)[大小单双]")
+                .matcher(content).find();
+        boolean excessiveAmountPrecision = Pattern.compile("(?:各|=)\\d+\\.\\d{2,}$")
+                .matcher(content).find();
+        boolean leadingDotReverseAmount = Pattern.compile(
+                "^[0-9]{4}倒(?:各|=)\\.\\d+$")
+                .matcher(content).find();
+        boolean bareSibling = Pattern.compile("(?:取|除)兄弟").matcher(content).find();
+        boolean sharedPositionPoolThenPositionFilter = Pattern.compile(
+                "^(?:头百十尾|千百十个)[0-9]+.*(?:取|除)(?:头|千|百|十|尾|个)[0-9]+")
+                .matcher(content).find();
+        boolean multiplePositionFiltersAfterContains = false;
+        Matcher containsFilter = Pattern.compile("含[0-9]+").matcher(content);
+        if (containsFilter.find()) {
+            Matcher positionFilter = Pattern.compile("(?:取|除)(?:头|千|百|十|尾|个)[0-9]+")
+                    .matcher(content.substring(containsFilter.end()));
+            int positionFilterCount = 0;
+            while (positionFilter.find()) positionFilterCount++;
+            multiplePositionFiltersAfterContains = positionFilterCount > 1;
+        }
+        boolean inheritedFullAttribute = Pattern.compile("(?:取|除)全[大小单双]全[大小单双]")
+                .matcher(content).find();
+        boolean digitPoolAroundGroupedPositions = Pattern.compile(
+                "^[0-9]+(?:头|千|百|十|尾|个|五){2,}[0-9]+")
+                .matcher(content).find();
+        boolean unscopedShapeAfterNumberSum = Pattern.compile(
+                "(?:两|三|四)数合[0-9]+(?:两双重|双双重|双重|三重|四重|[二三四两]兄弟)")
+                .matcher(content).find();
+        boolean directNumberPoolFourFixed = Pattern.compile("^[0-9]+四定(?:各|=)")
+                .matcher(content).find();
+        if (positionFirstWalkWithoutMode || reverseModeJunk
+                || bareShapePrefix || malformedValue || malformedSumJoin || implicitMultiDigitUpper
+                || malformedBrother || duplicateSumPosition || danglingPositionAction
+                || leadingJunkBeforePositionAction || malformedRepeat || missingReverseMode
+                || modeWithoutBase || danglingAction || mixedHeadSumAlias || isolatedLeadingPositionPool
+                || leadingPoolBeforeExplicitMode
+                || unscopedShapeAfterPairing || danglingPositionLabels || duplicatedBareBrother
+                || attributeAfterRepeat || excessiveAmountPrecision || leadingDotReverseAmount
+                || bareSibling || sharedPositionPoolThenPositionFilter
+                || multiplePositionFiltersAfterContains
+                || inheritedFullAttribute || digitPoolAroundGroupedPositions
+                || unscopedShapeAfterNumberSum || directNumberPoolFourFixed) {
+            throw exception(BET_CONTENT_INVALID);
+        }
         Matcher standaloneAttributes = Pattern.compile(
                 "^([大小单双龙虎和]+)(?:各|=)(" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
-        if (standaloneAttributes.matches() && standaloneAttributes.group(1).length() > 4) {
+        if (standaloneAttributes.matches() && standaloneAttributes.group(1).length() > 4
+                && standaloneAttributes.group(1).length() != 8) {
             throw exception(BET_CONTENT_INVALID);
         }
 
@@ -348,12 +485,15 @@ public class LotteryBettingService {
                 .matcher(content).find();
         boolean incompleteFourRule = Pattern.compile("(?:取|除)四(?!重|兄弟|数合|[大小单双])")
                 .matcher(content).find();
-        if (Pattern.compile("(?<![两二三四])数合[0-9]+").matcher(content).find()
+        boolean bareSumRule = Pattern.compile("(?<![头千百十尾个五数])合[0-9]+")
+                .matcher(content).find();
+        boolean repeatedFullReverse = Pattern.compile("全倒.*全倒").matcher(content).find();
+        boolean malformedSiblingRule = Pattern.compile("(?:取|除)(?:二|两|三|四)?弟")
+                .matcher(content).find();
+        if (content.contains("取除")
+                || Pattern.compile("(?<![两二三四])数合[0-9]+").matcher(content).find()
+                || bareSumRule || repeatedFullReverse || malformedSiblingRule
                 || incompleteThreeRule || incompleteFourRule) {
-            throw exception(BET_CONTENT_INVALID);
-        }
-
-        if (content.contains("取除") || content.contains("除取")) {
             throw exception(BET_CONTENT_INVALID);
         }
 
@@ -748,7 +888,7 @@ public class LotteryBettingService {
                 Pattern.compile("^三数合[0-9]+"),
                 Pattern.compile("^四数合[0-9]+"),
                 Pattern.compile("^(?:取|除)?含[0-9]+"),
-                Pattern.compile("^(取|除)配[0-9]+(?:配[0-9]+)+"),
+                Pattern.compile("^(取|除)配[0-9]+(?:配[0-9]+)*"),
                 Pattern.compile("^排除[0-9]+"),
                 Pattern.compile("^(?:取|除)?(?:值[0-9]+值[0-9]+|值范围[0-9]+-[0-9]+|值[0-9]+)"),
                 Pattern.compile("^(取|除)(?:两|二)对数"),
@@ -1004,7 +1144,15 @@ public class LotteryBettingService {
                     values.add(new String(pattern));
                 }
             }
-            return indexed(applyFilters(new ArrayList<>(values), expression), chineseCount(count) + "定位",
+            List<String> selections = applyFilters(new ArrayList<>(values), expression);
+            Matcher pairedAfterMode = Pattern.compile("(?:全)?倒[一二三四]定配([0-9]+(?:配[0-9]+)+)")
+                    .matcher(expression);
+            if (pairedAfterMode.find()) {
+                RotatedFixed paired = new RotatedFixed(Arrays.stream(pairedAfterMode.group(1).split("配"))
+                        .map(this::chars).toList(), count, false);
+                selections = applyRotatedFixedFilter(selections, paired);
+            }
+            return indexed(selections, chineseCount(count) + "定位",
                     amount, odd.getRate(), content.length());
         }
 
@@ -1028,7 +1176,8 @@ public class LotteryBettingService {
                     amount, odd.getRate(), content.length());
         }
 
-        if (rotatedFixed == null && Pattern.compile("[倒配]").matcher(expression).find()) {
+        String structuralRemainder = expression.replaceAll("(?:取|除)配[0-9]+(?:配[0-9]+)*", "");
+        if (rotatedFixed == null && Pattern.compile("[倒配]").matcher(structuralRemainder).find()) {
             // Structural keywords must be consumed by one of the explicit grammars above. Letting an
             // incomplete reverse/pool expression reach the generic position parser can silently ignore
             // its base and produce a plausible but unrelated bet count.
@@ -1294,15 +1443,57 @@ public class LotteryBettingService {
             result.removeIf(value -> matchesPositionDigitRules(value, rules) != take);
         }
 
-        Matcher sumMatcher = Pattern.compile("(取|除)?((?:头|千|百|十|尾|个|五){1,5})合([0-9]+)")
+        Matcher implicitPositionConstraint = Pattern.compile(
+                "((?:(?:头|千|百|十|尾|个|五)+[0-9]+)+)$").matcher(expression);
+        while (implicitPositionConstraint.find()) {
+            if (expression.contains("五位二定")) continue;
+            if (implicitPositionConstraint.start() > 0
+                    && (expression.charAt(implicitPositionConstraint.start() - 1) == '取'
+                    || expression.charAt(implicitPositionConstraint.start() - 1) == '除')) continue;
+            List<PositionDigitRule> rules = positionDigitRules(implicitPositionConstraint.group(1));
+            result.removeIf(value -> !matchesPositionDigitRules(value, rules));
+        }
+
+        // In a rotated fixed expression the position pool immediately following the play name is a
+        // positive constraint, even though the legacy text omits an explicit "取".  It cannot be used as
+        // the Cartesian base because 配 first creates the full rotated space; apply it here alongside the
+        // other filters instead.  Example: 配0134四定百012345689...
+        Matcher rotatedPositionConstraint = Pattern.compile(
+                "[一二三四](?:字)?定((?:(?:头|千|百|十|尾|个)+[0-9]+)+)")
                 .matcher(expression);
+        while (rotatedPositionConstraint.find()) {
+            List<PositionDigitRule> rules = positionDigitRules(rotatedPositionConstraint.group(1));
+            result.removeIf(value -> !matchesPositionDigitRules(value, rules));
+        }
+
+        Pattern positionSumPattern = Pattern.compile("(取|除)?((?:头|千|百|十|尾|个|五){1,5})合([0-9]+)");
+        Set<String> ignoredDuplicateExcludedSumPositions = new HashSet<>();
+        if (Pattern.compile("^除(?:(?:头|千|百|十|尾|个|五)+[0-9]+)+(?:二|三|四)定")
+                .matcher(expression).find()) {
+            Map<String, Integer> excludedPositionSumCounts = new HashMap<>();
+            Matcher excludedPositionSums = positionSumPattern.matcher(expression);
+            while (excludedPositionSums.find()) {
+                if ("除".equals(excludedPositionSums.group(1))) {
+                    excludedPositionSumCounts.merge(excludedPositionSums.group(2), 1, Integer::sum);
+                }
+            }
+            excludedPositionSumCounts.forEach((positions, count) -> {
+                if (count > 1) ignoredDuplicateExcludedSumPositions.add(positions);
+            });
+        }
+        Matcher sumMatcher = positionSumPattern.matcher(expression);
         String sumAction = null;
         int previousSumEnd = -1;
         List<PositionSumRule> sumGroup = new ArrayList<>();
         while (sumMatcher.find()) {
             String explicitAction = sumMatcher.group(1);
+            if ("除".equals(explicitAction)
+                    && ignoredDuplicateExcludedSumPositions.contains(sumMatcher.group(2))) {
+                continue;
+            }
             boolean separated = previousSumEnd >= 0 && sumMatcher.start() != previousSumEnd;
-            if (!sumGroup.isEmpty() && (explicitAction != null || separated)) {
+            boolean actionChanged = explicitAction != null && !explicitAction.equals(sumAction);
+            if (!sumGroup.isEmpty() && (actionChanged || separated)) {
                 applyPositionSumGroup(result, sumAction, sumGroup);
                 sumGroup.clear();
                 sumAction = null;
@@ -1369,14 +1560,9 @@ public class LotteryBettingService {
             result.removeIf(value -> allowed.contains(value) != take);
         }
 
-        Matcher rotatedPools = Pattern.compile("(取|除)配([0-9]+(?:配[0-9]+)+)")
+        Matcher rotatedPools = Pattern.compile("(取|除)配([0-9]+(?:配[0-9]+)*)")
                 .matcher(expression);
         while (rotatedPools.find()) {
-            boolean structuralPrefix = expression.substring(0, rotatedPools.start())
-                    .matches("^(?:[二三四](?:字)?定)?$");
-            boolean structuralSuffix = expression.substring(rotatedPools.end())
-                    .matches("^(?:[二三四](?:字)?定).*$");
-            if (structuralPrefix || structuralSuffix) continue;
             boolean take = "取".equals(rotatedPools.group(1));
             List<Set<Character>> pools = Arrays.stream(rotatedPools.group(2).split("配"))
                     .map(this::chars)
@@ -1388,7 +1574,7 @@ public class LotteryBettingService {
         Matcher range = Pattern.compile(
                 "(取|除)?值(\\d+)值(\\d+)|(取|除)?值范围(\\d+)-(\\d+)|(取|除)?值(\\d+)")
                 .matcher(expression);
-        while (range.find()) {
+        if (range.find()) {
             boolean legacyRange = range.group(2) != null;
             boolean namedRange = range.group(5) != null;
             String action = legacyRange ? range.group(1) : namedRange ? range.group(4) : range.group(7);
@@ -1415,6 +1601,7 @@ public class LotteryBettingService {
         List<String> excludeOppositeGroups = new ArrayList<>();
         Matcher opposite = Pattern.compile("(取|除)对数([0-9]*)").matcher(expression);
         while (opposite.find()) {
+            if (opposite.group(2).length() == 1) continue;
             List<String> groups = "取".equals(opposite.group(1))
                     ? takeOppositeGroups : excludeOppositeGroups;
             groups.add(opposite.group(2));
@@ -1436,13 +1623,14 @@ public class LotteryBettingService {
             String pattern = quickPickAttributes.group(2);
             result.removeIf(value -> matchesAttributePattern(value, pattern, false) != take);
         }
-        Matcher attributes = Pattern.compile("(取|除)([大小单双X]{2,5})(?![大小单双重])").matcher(expression);
+        Matcher attributes = Pattern.compile("(取|除)([大小单双X]{2,5})(?![大小单双X+重])")
+                .matcher(expression);
         while (attributes.find()) {
             boolean take = "取".equals(attributes.group(1));
             String pattern = attributes.group(2);
             result.removeIf(value -> matchesAttributePattern(value, pattern, !take) != take);
         }
-        Matcher inheritedAttributes = Pattern.compile("(?<![大小单双X取除])([大小单双X]{2,5})(?![大小单双重])")
+        Matcher inheritedAttributes = Pattern.compile("(?<![大小单双X+取除])([大小单双X]{2,5})(?![大小单双重])")
                 .matcher(expression);
         while (inheritedAttributes.find()) {
             String action = lastFilterAction(expression, inheritedAttributes.start());
@@ -1474,24 +1662,21 @@ public class LotteryBettingService {
             });
         }
 
-        String action = null;
-        Matcher shapeFilters = Pattern.compile("(取|除)|(两双重|双双重|双重|三重|四重|[二三四两]?兄弟)")
-                .matcher(expression);
-        while (shapeFilters.find()) {
-            if (shapeFilters.group(1) != null) {
-                action = shapeFilters.group(1);
-                continue;
-            }
-            if (action == null) continue;
-            boolean take = "取".equals(action);
-            String rule = shapeFilters.group(2);
-            if (rule.endsWith("兄弟")) {
-                int length = rule.equals("兄弟") || rule.charAt(0) == '二' || rule.charAt(0) == '两'
-                        ? 2 : rule.charAt(0) == '三' ? 3 : 4;
-                result.removeIf(value -> hasSiblingRun(value, length) != take);
-            } else {
-                String normalizedRule = "两双重".equals(rule) ? "双双重" : rule;
-                result.removeIf(value -> matchesRepeat(value, normalizedRule) != take);
+        String shapeToken = "(?:两双重|双双重|双重|三重|四重|[二三四两]?兄弟)";
+        Matcher shapeChains = Pattern.compile("(取|除)(" + shapeToken + "+)").matcher(expression);
+        while (shapeChains.find()) {
+            boolean take = "取".equals(shapeChains.group(1));
+            Matcher rules = Pattern.compile(shapeToken).matcher(shapeChains.group(2));
+            while (rules.find()) {
+                String rule = rules.group();
+                if (rule.endsWith("兄弟")) {
+                    int length = rule.equals("兄弟") || rule.charAt(0) == '二' || rule.charAt(0) == '两'
+                            ? 2 : rule.charAt(0) == '三' ? 3 : 4;
+                    result.removeIf(value -> hasSiblingRun(value, length) != take);
+                } else {
+                    String normalizedRule = "两双重".equals(rule) ? "双双重" : rule;
+                    result.removeIf(value -> matchesRepeat(value, normalizedRule) != take);
+                }
             }
         }
         return result;
@@ -1707,6 +1892,21 @@ public class LotteryBettingService {
     }
 
     private RotatedFixed extractRotatedFixed(String expression) {
+        Matcher modeFirstSinglePool = Pattern.compile("^([二三四])(?:字)?定(取|除)配([0-9]+)")
+                .matcher(expression);
+        if (modeFirstSinglePool.find()) {
+            int count = CHINESE_COUNT.get(modeFirstSinglePool.group(1).charAt(0));
+            return new RotatedFixed(List.of(chars(modeFirstSinglePool.group(3))), count,
+                    "除".equals(modeFirstSinglePool.group(2)));
+        }
+        // A single leading 配 pool means that at least one of the fixed positions must hit the pool.
+        Matcher singlePool = Pattern.compile("^(取|除)?配([0-9]+)([二三四])(?:字)?定")
+                .matcher(expression);
+        if (singlePool.find()) {
+            int count = CHINESE_COUNT.get(singlePool.group(3).charAt(0));
+            return new RotatedFixed(List.of(chars(singlePool.group(2))), count,
+                    "除".equals(singlePool.group(1)));
+        }
         // The legacy room also accepts the play name before the two rotated pools: 四定配A配B.
         Matcher modeFirst = Pattern.compile("^([二三四])(?:字)?定(取|除)?配([0-9]+(?:配[0-9]+)+)")
                 .matcher(expression);
@@ -1910,7 +2110,12 @@ public class LotteryBettingService {
             Matcher matcher = COMMAND_AMOUNT_PATTERN.matcher(line);
             List<String> commands = new ArrayList<>();
             int start = 0;
+            boolean hasUnseparatedBoundary = false;
             while (matcher.find()) {
+                if (start > 0 && start < line.length()
+                        && !line.substring(start, start + 1).matches("[，,、；;./@\\s]")) {
+                    hasUnseparatedBoundary = true;
+                }
                 String command = line.substring(start, matcher.end())
                         .replaceFirst("^[，,、；;./@\\s]+", "").trim();
                 if (!command.isEmpty()) commands.add(command);
@@ -1919,6 +2124,12 @@ public class LotteryBettingService {
             if (commands.size() <= 1) continue;
             String remaining = line.substring(start).replaceAll("[，,、；;./@\\s]+", "");
             if (!remaining.isEmpty()) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+            boolean concatenatedFixedCommands = line.matches(
+                    "^(?:[0-9]{4}(?:各|=)(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?){2,}$");
+            boolean concatenatedDottedPositionCommands = hasUnseparatedBoundary && line.contains("。");
+            if (concatenatedFixedCommands || concatenatedDottedPositionCommands) {
                 throw exception(BET_CONTENT_INVALID);
             }
         }
@@ -1933,9 +2144,22 @@ public class LotteryBettingService {
     }
 
     private String normalizeLegacyGrammar(String value) {
-        String normalized = value.replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
+        String normalized = normalizeHyphenatedOppositePairs(value)
+                .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
                 .replaceAll("除双(?![大小单双重])", "除双重")
-                .replaceAll("排(?!除)(?=\\d)", "排除");
+                .replaceAll("排(?!除)(?=\\d)", "排除")
+                .replace("除取", "取");
+        Matcher modeBeforePositionWalk = Pattern.compile(
+                "^([二三四])定((?:千|百|十|个)[0-9]+走[0-9]+)(.*)$").matcher(normalized);
+        if (modeBeforePositionWalk.matches()) {
+            normalized = modeBeforePositionWalk.group(2) + modeBeforePositionWalk.group(1) + "定"
+                    + modeBeforePositionWalk.group(3);
+        }
+        Matcher modeBeforeReverse = Pattern.compile("^([二三四])定([0-9]+)倒(.*)$").matcher(normalized);
+        if (modeBeforeReverse.matches()) {
+            normalized = modeBeforeReverse.group(2) + "倒" + modeBeforeReverse.group(1) + "定"
+                    + modeBeforeReverse.group(3);
+        }
         Matcher singleDigitUpperTwoFixed = Pattern.compile("^([0-9])上奖(?:二|两)(?:字)?定$")
                 .matcher(normalized);
         if (singleDigitUpperTwoFixed.matches()) {
@@ -1971,7 +2195,27 @@ public class LotteryBettingService {
         if (implicitPairedFour.matches()) {
             normalized = "取配" + implicitPairedFour.group(1) + "四定" + implicitPairedFour.group(2);
         }
+        Matcher implicitLeadingPairedFour = Pattern.compile("^(配[0-9]+配[0-9]+)(?=(?:含|两数合|三数合|四数合|取|除|值))(.*)$")
+                .matcher(normalized);
+        if (implicitLeadingPairedFour.matches()) {
+            normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
+                    + implicitLeadingPairedFour.group(2);
+        }
         return normalized;
+    }
+
+    private String normalizeHyphenatedOppositePairs(String value) {
+        Matcher matcher = Pattern.compile("(取|除)对数([0-9]{2}(?:-[0-9]{2})+)").matcher(value);
+        StringBuffer normalized = new StringBuffer();
+        while (matcher.find()) {
+            String action = matcher.group(1);
+            String replacement = Arrays.stream(matcher.group(2).split("-"))
+                    .map(group -> action + "对数" + group)
+                    .reduce("", String::concat);
+            matcher.appendReplacement(normalized, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(normalized);
+        return normalized.toString();
     }
 
     private String lastFilterAction(String expression, int endExclusive) {
@@ -2014,6 +2258,14 @@ public class LotteryBettingService {
     private String normalizeReverseFixedAlias(String content) {
         String modeBeforePool = normalizeModeBeforePoolReverse(content);
         if (!modeBeforePool.equals(content)) return modeBeforePool;
+        Matcher suffixInventory = Pattern.compile(
+                "^((?:(?:头|千|百|十|尾|个)+[0-9]+)+)([二三四])(?:字)?定(.*?)(?:全)?倒([0-9]+)"
+                        + "(各" + AMOUNT_VALUE_PATTERN + ")$")
+                .matcher(content);
+        if (suffixInventory.matches()) {
+            return suffixInventory.group(4) + "倒" + suffixInventory.group(2) + "定"
+                    + suffixInventory.group(1) + suffixInventory.group(3) + suffixInventory.group(5);
+        }
         Matcher pairedWithDelayedMode = Pattern.compile(
                 "^([0-9]+)(?:全)?倒配([0-9]+(?:配[0-9]+)*)(.*?)([二三四])(?:字)?定"
                         + "(.*各" + AMOUNT_VALUE_PATTERN + ")$")
