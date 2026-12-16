@@ -115,6 +115,7 @@ public class LotteryBettingService {
     }
 
     private List<ParsedBet> parseSingle(String rawContent, List<OddDO> odds) {
+        validateQuickTranslationStructure(normalize(rawContent));
         List<ParsedBet> quickTranslation = parseQuickTranslation(rawContent, odds);
         if (quickTranslation != null) return quickTranslation;
         List<ParsedBet> fixedGroups = parseFixedPatternGroups(rawContent, odds);
@@ -325,6 +326,32 @@ public class LotteryBettingService {
         String expression = normalizeQuickTranslation(rawExpression);
         DocBase base = parseDocumentBase(expression);
         return base != null && validateDocumentFilters(expression.substring(base.consumed()));
+    }
+
+    private void validateQuickTranslationStructure(String content) {
+        Matcher standaloneAttributes = Pattern.compile(
+                "^([大小单双龙虎和]+)(?:各|=)(" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
+        if (standaloneAttributes.matches() && standaloneAttributes.group(1).length() > 4) {
+            throw exception(BET_CONTENT_INVALID);
+        }
+
+        int attributePositions = content.contains("五位二定") ? 5 : 4;
+        Matcher attributeFilter = Pattern.compile(
+                "(?:取|除)([大小单双X+]{2,5})(?![大小单双X+重])").matcher(content);
+        while (attributeFilter.find()) {
+            if (attributeFilter.group(1).length() != attributePositions) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+        }
+
+        boolean incompleteThreeRule = Pattern.compile("(?:取|除)三(?!重|兄弟|数合)")
+                .matcher(content).find();
+        boolean incompleteFourRule = Pattern.compile("(?:取|除)四(?!重|兄弟|数合|[大小单双])")
+                .matcher(content).find();
+        if (Pattern.compile("(?<![两二三四])数合[0-9]+").matcher(content).find()
+                || incompleteThreeRule || incompleteFourRule) {
+            throw exception(BET_CONTENT_INVALID);
+        }
     }
 
     private DocBase parseDocumentBase(String expression) {
