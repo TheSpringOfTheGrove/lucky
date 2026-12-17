@@ -136,6 +136,27 @@ class Wa55MarketOrderClientTest {
     }
 
     @Test
+    void splitsCompatibleRoutesIntoBoundedMarketBatches() {
+        Wa55MarketOrderClient client = client(true);
+        List<Wa55MarketOrderClient.BetRequest> requests = new ArrayList<>();
+        for (int index = 0; index < 10_002; index++) {
+            requests.add(request("route-" + index, "四定位", "5874", "0.5", "guid-" + index, false));
+        }
+
+        Wa55MarketOrderClient.SubmissionBatch submitted = client.submit(credentials(), issuePeriod, requests);
+
+        assertThat(betCalls).hasValue(2);
+        assertThat(batchBets(betForms.get(0))).hasSize(10_000);
+        assertThat(batchBets(betForms.get(1))).hasSize(2);
+        assertThat(submitted.confirmations()).isEmpty();
+        assertThat(submitted.acceptedBatches()).hasSize(2);
+        assertThat(submitted.acceptedBatches()).extracting(Wa55MarketOrderClient.AcceptedBatch::betCount)
+                .containsExactly(10_000, 2);
+        assertThat(submitted.acceptedBatches()).extracting(Wa55MarketOrderClient.AcceptedBatch::guid)
+                .doesNotHaveDuplicates();
+    }
+
+    @Test
     void acceptsExactBatchIdentifiersDirectlyWithoutWaitingForDetailRows() {
         batchResponseWithIds = true;
         Wa55MarketOrderClient client = client(true);
