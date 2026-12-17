@@ -153,6 +153,8 @@ class LotteryBettingServiceTest {
                 .hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("12三字定各1", odds))
                 .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("二定49各1", odds))
+                .hasMessageContaining("无法识别");
         assertThatThrownBy(() -> service.parse("1234=0.001", odds)).hasMessageContaining("无法识别");
     }
 
@@ -855,6 +857,18 @@ class LotteryBettingServiceTest {
         assertThat(service.parse("除配12配3二定各1", odds)).hasSize(576);
         assertThat(service.parse("配1配2配3三定各1", odds)).hasSize(24);
         assertThat(service.parse("配1配2配3配4四定各1", odds)).hasSize(24);
+    }
+
+    @Test
+    void rejectsTrailingCompositeFiltersAfterPairedTwoFixedPools() {
+        String first = "配1357906配2467801二定两数合2460含1357890值9值27各0.1";
+        String second = "配1245780配2356890二定两数合2460含0145879值10值27各0.1";
+
+        assertThatThrownBy(() -> service.parse(first, odds)).hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse(second, odds)).hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parseCommands(first + "\n" + second, odds))
+                .hasMessageContaining("无法识别");
+        assertThat(service.parse("配12配3二定各1", odds)).hasSize(24);
     }
 
     @Test

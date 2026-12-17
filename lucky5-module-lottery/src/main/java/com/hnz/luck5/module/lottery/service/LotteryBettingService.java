@@ -406,6 +406,11 @@ public class LotteryBettingService {
         boolean malformedRepeat = content.contains("二重");
         boolean missingReverseMode = Pattern.compile("倒[一二三四两](?!定)").matcher(content).find();
         boolean modeWithoutBase = Pattern.compile("^[二三四]定(?:各|=)").matcher(content).find();
+        boolean modeBeforeBareNumberPool = Pattern.compile("^[二三四]定[0-9]+(?:各|=)")
+                .matcher(content).find();
+        boolean pairedTwoFixedWithTrailingFilters = Pattern.compile(
+                "^(?:取|除)?配[0-9]+配[0-9]+二定(?!各|=)")
+                .matcher(content).find();
         boolean danglingAction = Pattern.compile("(?:取|除)(?=各|=)").matcher(content).find();
         boolean mixedHeadSumAlias = Pattern.compile("^头(?:百|十|尾|个|五)+合").matcher(content).find();
         boolean isolatedLeadingPositionPool = Pattern.compile(
@@ -455,7 +460,8 @@ public class LotteryBettingService {
                 || bareShapePrefix || malformedValue || malformedSumJoin || implicitMultiDigitUpper
                 || malformedBrother || duplicateSumPosition || danglingPositionAction
                 || leadingJunkBeforePositionAction || malformedRepeat || missingReverseMode
-                || modeWithoutBase || danglingAction || mixedHeadSumAlias || isolatedLeadingPositionPool
+                || modeWithoutBase || modeBeforeBareNumberPool || pairedTwoFixedWithTrailingFilters
+                || danglingAction || mixedHeadSumAlias || isolatedLeadingPositionPool
                 || leadingPoolBeforeExplicitMode
                 || unscopedShapeAfterPairing || danglingPositionLabels || duplicatedBareBrother
                 || attributeAfterRepeat || excessiveAmountPrecision || leadingDotReverseAmount
