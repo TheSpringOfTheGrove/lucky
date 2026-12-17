@@ -40,6 +40,13 @@ watch(
       <template #header>
         <strong>吃码额度设定</strong>
       </template>
+      <el-alert
+        title="额度为 0 时表示无限吃，不限制本地吃码金额"
+        type="info"
+        :closable="false"
+        show-icon
+        class="mb-16px"
+      />
       <el-form :model="form" class="lucky-original-form chima-config-form" label-width="150px">
         <el-form-item label="四字现"
           ><el-input v-model="form.siZiXian" type="number" step="any" class="chima-quota-input"

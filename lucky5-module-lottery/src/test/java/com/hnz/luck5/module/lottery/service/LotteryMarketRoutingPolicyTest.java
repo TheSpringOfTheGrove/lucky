@@ -48,15 +48,17 @@ class LotteryMarketRoutingPolicyTest {
     }
 
     @Test
-    void zeroCapNeverMeansUnlimitedLocalEat() {
+    void zeroCapMeansUnlimitedLocalEat() {
         MemberDO member = member(true);
 
         List<LotteryMarketRoutingPolicy.Allocation> result = policy.allocate(member, config("0"),
-                List.of(item("二定位", "X65X", "20")), Map.of());
+                List.of(item("二定位", "X65X", "20")),
+                Map.of("二定位", new BigDecimal("999999")));
 
         assertThat(result).singleElement().satisfies(allocation -> {
-            assertThat(allocation.localAmount()).isEqualByComparingTo("0.00");
-            assertThat(allocation.marketAmount()).isEqualByComparingTo("20.00");
+            assertThat(allocation.localAmount()).isEqualByComparingTo("20.00");
+            assertThat(allocation.marketAmount()).isEqualByComparingTo("0.00");
+            assertThat(allocation.routeType()).isEqualTo("LOCAL_EAT");
         });
     }
 

@@ -300,19 +300,17 @@ public class LotteryOwnerInitializationService {
         if (existing != null) {
             return;
         }
-        ChimaConfigDO template = chimaConfigMapper.selectOne(new LambdaQueryWrapper<ChimaConfigDO>()
-                .eq(ChimaConfigDO::getUserId, SUPER_ADMIN_USER_ID).last("LIMIT 1"));
         ChimaConfigDO chimaConfig = new ChimaConfigDO()
-                .setSiZiXian(chimaValue(template == null ? null : template.getSiZiXian()))
-                .setSanZiXian(chimaValue(template == null ? null : template.getSanZiXian()))
-                .setErZiXian(chimaValue(template == null ? null : template.getErZiXian()))
-                .setDanZiXian(chimaValue(template == null ? null : template.getDanZiXian()))
-                .setSiDingWei(chimaValue(template == null ? null : template.getSiDingWei()))
-                .setSanDingWei(chimaValue(template == null ? null : template.getSanDingWei()))
-                .setErDingWei(chimaValue(template == null ? null : template.getErDingWei()))
-                .setYiDingWei(chimaValue(template == null ? null : template.getYiDingWei()))
-                .setYinKuiMax(chimaValue(template == null ? null : template.getYinKuiMax()))
-                .setYinKuiMin(chimaValue(template == null ? null : template.getYinKuiMin()));
+                .setSiZiXian(ZERO)
+                .setSanZiXian(ZERO)
+                .setErZiXian(ZERO)
+                .setDanZiXian(ZERO)
+                .setSiDingWei(ZERO)
+                .setSanDingWei(ZERO)
+                .setErDingWei(ZERO)
+                .setYiDingWei(ZERO)
+                .setYinKuiMax(ZERO)
+                .setYinKuiMin(ZERO);
         chimaConfig.setUserId(userId);
         chimaConfigMapper.insert(chimaConfig);
     }
@@ -487,10 +485,6 @@ public class LotteryOwnerInitializationService {
 
     private String commandContentKey(QuickCommandTemplate command) {
         return value(command.content(), "");
-    }
-
-    private BigDecimal chimaValue(BigDecimal value) {
-        return value(value, ZERO);
     }
 
     private <T> T value(T value, T fallback) {

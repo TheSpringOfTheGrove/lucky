@@ -138,6 +138,15 @@ class LotteryOwnerInitializationServiceTest {
         assertThat(linkCaptor.getValue().getPrivateLinkEnabled()).isFalse();
         assertThat(linkCaptor.getValue().getDefaultRoomMode()).isEqualTo("GROUP");
 
+        ArgumentCaptor<ChimaConfigDO> chimaCaptor = ArgumentCaptor.forClass(ChimaConfigDO.class);
+        verify(chimaConfigMapper).insert(chimaCaptor.capture());
+        ChimaConfigDO chimaConfig = chimaCaptor.getValue();
+        assertThat(chimaConfig.getUserId()).isEqualTo(ownerId);
+        assertThat(List.of(chimaConfig.getSiZiXian(), chimaConfig.getSanZiXian(),
+                chimaConfig.getErZiXian(), chimaConfig.getDanZiXian(), chimaConfig.getSiDingWei(),
+                chimaConfig.getSanDingWei(), chimaConfig.getErDingWei(), chimaConfig.getYiDingWei()))
+                .allSatisfy(value -> assertThat(value).isEqualByComparingTo(BigDecimal.ZERO));
+
         ArgumentCaptor<IntegrationDO> integrationCaptor = ArgumentCaptor.forClass(IntegrationDO.class);
         verify(integrationMapper).insert(integrationCaptor.capture());
         assertThat(integrationCaptor.getValue().getAccount()).isEmpty();

@@ -27,8 +27,11 @@ public class LotteryMarketRoutingPolicy {
             BigDecimal amount = money(item.getAmount());
             BigDecimal localAmount = ZERO;
             if (eatEnabled) {
-                BigDecimal remaining = cap(config, item.getPlay())
-                        .subtract(value(used.get(item.getPlay()))).max(ZERO);
+                BigDecimal playCap = cap(config, item.getPlay());
+                // A zero quota is the explicit unlimited-eat sentinel. Positive values retain the historical
+                // per-owner, per-period and per-play cap semantics.
+                BigDecimal remaining = playCap.signum() == 0 ? amount
+                        : playCap.subtract(value(used.get(item.getPlay()))).max(ZERO);
                 localAmount = amount.min(remaining);
                 used.merge(item.getPlay(), localAmount, BigDecimal::add);
             }
