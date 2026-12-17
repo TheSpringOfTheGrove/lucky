@@ -45,6 +45,9 @@ import java.util.regex.Pattern;
 @Service
 public class Wa55MarketOrderClient {
 
+    /** The upstream BatchBet endpoint rejects a payload containing more than 10,000 selections. */
+    private static final int MAX_BATCH_BET_ITEMS = 10_000;
+
     private static final Logger LOGGER = LoggerFactory.getLogger(Wa55MarketOrderClient.class);
 
     private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -682,14 +685,20 @@ public class Wa55MarketOrderClient {
                     money(request.amount()));
             groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(request);
         }
-        return groups.entrySet().stream().map(entry -> {
-            List<BetRequest> items = List.copyOf(entry.getValue());
-            // Only /Member/Bet consumes the comma string. Building it for a large BatchBet costs quadratic copies.
-            String selections = items.size() == 1 ? items.get(0).selection().toUpperCase(Locale.ROOT) : "";
-            BigDecimal total = entry.getKey().amount().multiply(BigDecimal.valueOf(items.size()));
-            return new BetGroup(items, selections, entry.getKey().xian(), entry.getKey().amount(), total,
-                    batchGuid(expectedPeriod, entry.getKey(), items));
-        }).toList();
+        List<BetGroup> result = new ArrayList<>();
+        for (Map.Entry<BetGroupKey, List<BetRequest>> entry : groups.entrySet()) {
+            List<BetRequest> compatible = entry.getValue();
+            for (int start = 0; start < compatible.size(); start += MAX_BATCH_BET_ITEMS) {
+                int end = Math.min(start + MAX_BATCH_BET_ITEMS, compatible.size());
+                List<BetRequest> items = List.copyOf(compatible.subList(start, end));
+                // Only /Member/Bet consumes the comma string. Building it for a large BatchBet costs quadratic copies.
+                String selections = items.size() == 1 ? items.get(0).selection().toUpperCase(Locale.ROOT) : "";
+                BigDecimal total = entry.getKey().amount().multiply(BigDecimal.valueOf(items.size()));
+                result.add(new BetGroup(items, selections, entry.getKey().xian(), entry.getKey().amount(), total,
+                        batchGuid(expectedPeriod, entry.getKey(), items)));
+            }
+        }
+        return List.copyOf(result);
     }
 
     private AcceptedBatch acceptedBatch(BetGroup group) {
