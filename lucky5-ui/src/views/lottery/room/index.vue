@@ -50,6 +50,8 @@ interface ChatItem {
   createdAt: string
   displayTimeAt: string
   serverMessageId?: number
+  serverMessagePart?: number
+  sourceCreatedAt?: string
   senderName?: string
   avatar?: number
   order?: RoomOrder
@@ -68,11 +70,18 @@ const compareIssuePeriods = (left: string, right: string) =>
   left.localeCompare(right, undefined, { numeric: true })
 
 const compareChatChronology = (left: ChatItem, right: ChatItem) => {
-  const leftTime = dayjs(left.createdAt)
-  const rightTime = dayjs(right.createdAt)
+  const leftTime = dayjs(left.sourceCreatedAt || left.createdAt)
+  const rightTime = dayjs(right.sourceCreatedAt || right.createdAt)
   const timeDifference =
     (leftTime.isValid() ? leftTime.valueOf() : 0) - (rightTime.isValid() ? rightTime.valueOf() : 0)
-  return timeDifference || left.id.localeCompare(right.id)
+  if (timeDifference) return timeDifference
+  if (left.serverMessageId !== undefined && right.serverMessageId !== undefined) {
+    const messageDifference = left.serverMessageId - right.serverMessageId
+    if (messageDifference) return messageDifference
+    const partDifference = (left.serverMessagePart || 0) - (right.serverMessagePart || 0)
+    if (partDifference) return partDifference
+  }
+  return left.id.localeCompare(right.id)
 }
 
 const orderIssueSequenceMessages = (source: ChatItem[]) => {
@@ -575,13 +584,13 @@ const chatMessages = computed<ChatItem[]>(() => {
       : undefined
     const showSharedRobotReply =
       session.value.room.mode === 'GROUP' && message.own === false && Boolean(message.reply)
-    const backgroundTransfer =
-      ['DEPOSIT_REQUEST', 'WITHDRAW_REQUEST'].includes(message.commandType) &&
-      (message.adminTransfer || message.messageType === 'AUTO_PROXY')
+    const hiddenDepositCommand =
+      message.commandType === 'DEPOSIT_REQUEST' &&
+      (message.own === false || message.adminTransfer)
     const showDailyClosingGreeting = message.commandType === 'DAILY_CLOSING_GREETING' && Boolean(message.reply)
     if (
       message.content?.trim() &&
-      !backgroundTransfer &&
+      !hiddenDepositCommand &&
       !['SETTLEMENT', 'PERIOD_SUMMARY', 'PAYOUT_SUMMARY', 'CANCEL_SUCCESS'].includes(message.commandType)
     ) {
       messages.push({
@@ -590,6 +599,9 @@ const chatMessages = computed<ChatItem[]>(() => {
         type: 'text',
         content: message.content,
         createdAt: message.createdAt,
+        sourceCreatedAt: message.createdAt,
+        serverMessageId: message.id,
+        serverMessagePart: 0,
         displayTimeAt:
           playerSentAtOverrides.value[message.id] || message.sentAt || message.createdAt,
         senderName: message.member,
@@ -626,6 +638,9 @@ const chatMessages = computed<ChatItem[]>(() => {
                 (message.status === '处理中' ? '正在处理' : message.status)
             ),
         createdAt: dayjs(message.createdAt).add(robotReplyDelay, 'millisecond').toISOString(),
+        sourceCreatedAt: message.createdAt,
+        serverMessageId: message.id,
+        serverMessagePart: 1,
         // 机器人回复可能在外盘确认或审核后被更新；气泡时间以最后一次回复修改为准，
         // 但排序仍保持原始消息时间，避免更新后的旧回复打乱聊天时序。
         displayTimeAt: message.replyUpdatedAt || message.createdAt,
@@ -2303,6 +2318,7 @@ onBeforeUnmount(() => {
   padding: 0;
   font-size: 16px;
   line-height: 18px;
+  color: #333;
   background: #fff;
   border: 1px solid #d1d1d1;
   border-radius: 7px;

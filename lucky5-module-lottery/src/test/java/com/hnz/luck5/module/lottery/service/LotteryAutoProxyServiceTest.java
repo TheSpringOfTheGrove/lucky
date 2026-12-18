@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -274,17 +275,57 @@ class LotteryAutoProxyServiceTest {
     }
 
     @Test
-    void insufficientBalanceAutoApprovesConfiguredTopUpBeforeBetting() {
-        mockDueTask(BigDecimal.ZERO, new BigDecimal("25"));
+    void nineHundredFiftyShortageUsesTheMinimumOneThousandTopUp() {
+        mockDueTask(new BigDecimal("50"), new BigDecimal("1000"));
         when(lotteryService.autoTopUpProxy(10L, "M-1", "20260809001", new BigDecimal("1000.00")))
                 .thenReturn(Map.of("duplicate", false));
-        when(lotteryService.placeAutoBet(anyLong(), any(), anyString())).thenReturn(Map.of("orderId", "O-1"));
+        LocalDateTime before = LocalDateTime.now();
 
         service.execute("T-1", 10L);
 
         verify(lotteryService).autoTopUpProxy(10L, "M-1", "20260809001", new BigDecimal("1000.00"));
-        verify(lotteryService).placeAutoBet(anyLong(), any(), anyString());
-        verify(executionMapper, times(2)).update(any(), any());
+        verify(lotteryService, never()).placeAutoBet(anyLong(), any(), anyString());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<AutoProxyExecutionDO>> captor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(executionMapper, times(2)).update(any(), captor.capture());
+        LambdaUpdateWrapper<AutoProxyExecutionDO> deferred = captor.getAllValues().get(1);
+        deferred.getSqlSegment();
+        assertThat(deferred.getParamNameValuePairs().values()).contains("SCHEDULED", "P-1", "大1");
+        assertThat(deferred.getParamNameValuePairs().values().stream()
+                .filter(LocalDateTime.class::isInstance).map(LocalDateTime.class::cast))
+                .anySatisfy(next -> assertThat(next).isBetween(before.plusSeconds(4),
+                        LocalDateTime.now().plusSeconds(31)));
+    }
+
+    @Test
+    void topUpRoundsAThreeThousandSixHundredShortageUpToFourThousand() {
+        mockDueTask(new BigDecimal("1400"), new BigDecimal("5000"));
+        when(lotteryService.autoTopUpProxy(10L, "M-1", "20260809001", new BigDecimal("4000.00")))
+                .thenReturn(Map.of("duplicate", false));
+
+        service.execute("T-1", 10L);
+
+        verify(lotteryService).autoTopUpProxy(10L, "M-1", "20260809001", new BigDecimal("4000.00"));
+        verify(lotteryService, never()).placeAutoBet(anyLong(), any(), anyString());
+    }
+
+    @Test
+    void deferredTopUpTaskPlacesTheSamePresetAfterItsDelay() {
+        AutoProxyExecutionDO task = mockDueTask(new BigDecimal("1000"), new BigDecimal("25"));
+        task.setPresetOrderId("P-1");
+        task.setContent("大1");
+        task.setRequiredAmount(new BigDecimal("25.00"));
+        task.setTopUpAmount(new BigDecimal("1000.00"));
+        when(lotteryService.placeAutoBet(anyLong(), any(), anyString())).thenReturn(Map.of("orderId", "O-1"));
+
+        service.execute("T-1", 10L);
+
+        verify(lotteryService, never()).autoTopUpProxy(anyLong(), anyString(), anyString(), any());
+        ArgumentCaptor<LotteryReqVO.PlaceBet> betCaptor = ArgumentCaptor.forClass(LotteryReqVO.PlaceBet.class);
+        verify(lotteryService).placeAutoBet(anyLong(), betCaptor.capture(), anyString());
+        assertThat(betCaptor.getValue().getContent()).isEqualTo("大1");
+        assertThat(betCaptor.getValue().getPeriod()).isEqualTo("20260809001");
     }
 
     @Test
@@ -305,13 +346,14 @@ class LotteryAutoProxyServiceTest {
         verify(lotteryService, never()).placeAutoBet(anyLong(), any(), anyString());
     }
 
-    private void mockDueTask(BigDecimal balance, BigDecimal required) {
-        mockDueTask();
+    private AutoProxyExecutionDO mockDueTask(BigDecimal balance, BigDecimal required) {
+        AutoProxyExecutionDO task = mockDueTask();
         when(lotteryService.prepareAutoProxyBet(10L, "M-1", "大1"))
                 .thenReturn(Map.of("balance", balance, "requiredAmount", required));
+        return task;
     }
 
-    private void mockDueTask() {
+    private AutoProxyExecutionDO mockDueTask() {
         AutoProxyExecutionDO task = new AutoProxyExecutionDO();
         task.setId("T-1");
         task.setUserId(10L);
@@ -325,7 +367,8 @@ class LotteryAutoProxyServiceTest {
         when(executionMapper.update(any(), any())).thenReturn(1);
         when(memberMapper.selectOne(any())).thenReturn(member());
         when(messageMapper.selectOne(any())).thenReturn(null);
-        when(presetOrderMapper.selectList(any())).thenReturn(List.of(preset()));
+        lenient().when(presetOrderMapper.selectList(any())).thenReturn(List.of(preset()));
+        return task;
     }
 
     private PresetOrderDO preset() {

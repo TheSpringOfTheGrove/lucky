@@ -42,6 +42,7 @@ public class LotteryAutoProxyService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(LotteryAutoProxyService.class);
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    private static final BigDecimal TOP_UP_UNIT = new BigDecimal("1000");
     private static final String SCHEDULED = "SCHEDULED";
     private static final String RUNNING = "RUNNING";
     private static final String SUCCESS = "SUCCESS";
@@ -214,7 +215,9 @@ public class LotteryAutoProxyService {
                 new LambdaQueryWrapper<AutoProxyExecutionDO>().eq(AutoProxyExecutionDO::getId, taskId)
                         .eq(AutoProxyExecutionDO::getUserId, userId).last("LIMIT 1")));
         if (task == null || !SCHEDULED.equals(task.getStatus())) return;
-        if (deferForMemberSpacing(task, userId)) return;
+        boolean waitingAfterTopUp = StrUtil.isNotBlank(task.getContent())
+                && money(task.getTopUpAmount()).signum() > 0 && task.getCompletedAt() == null;
+        if (!waitingAfterTopUp && deferForMemberSpacing(task, userId)) return;
         int version = value(task.getVersion(), 0);
         int claimed = DataPermissionUtils.executeIgnore(() -> executionMapper.update(null,
                 new LambdaUpdateWrapper<AutoProxyExecutionDO>().eq(AutoProxyExecutionDO::getId, taskId)
@@ -237,18 +240,25 @@ public class LotteryAutoProxyService {
             finish(taskId, userId, SUCCESS, null, null, ZERO, ZERO, "本期已有自动托订单");
             return;
         }
-        List<PresetOrderDO> presets = DataPermissionUtils.executeIgnore(() -> presetOrderMapper.selectList(
-                new LambdaQueryWrapper<PresetOrderDO>().eq(PresetOrderDO::getUserId, userId)
-                        .orderByAsc(PresetOrderDO::getCreateTime)
-                        .orderByAsc(PresetOrderDO::getId))).stream()
-                .filter(item -> StrUtil.isNotBlank(item.getContent())).toList();
-        if (presets.isEmpty()) {
-            finish(taskId, userId, SKIPPED, null, null, ZERO, ZERO, "没有可用的预设订单");
-            return;
+        List<PresetOrderDO> candidates;
+        if (waitingAfterTopUp) {
+            PresetOrderDO selected = new PresetOrderDO();
+            selected.setId(task.getPresetOrderId());
+            selected.setContent(task.getContent());
+            candidates = List.of(selected);
+        } else {
+            List<PresetOrderDO> presets = DataPermissionUtils.executeIgnore(() -> presetOrderMapper.selectList(
+                    new LambdaQueryWrapper<PresetOrderDO>().eq(PresetOrderDO::getUserId, userId)
+                            .orderByAsc(PresetOrderDO::getCreateTime)
+                            .orderByAsc(PresetOrderDO::getId))).stream()
+                    .filter(item -> StrUtil.isNotBlank(item.getContent())).toList();
+            if (presets.isEmpty()) {
+                finish(taskId, userId, SKIPPED, null, null, ZERO, ZERO, "没有可用的预设订单");
+                return;
+            }
+            candidates = new ArrayList<>(presets);
+            Collections.shuffle(candidates, ThreadLocalRandom.current());
         }
-
-        List<PresetOrderDO> candidates = new ArrayList<>(presets);
-        Collections.shuffle(candidates, ThreadLocalRandom.current());
         String lastError = "没有可用的预设订单";
         for (PresetOrderDO preset : candidates) {
             Map<String, Object> preparation;
@@ -264,15 +274,18 @@ public class LotteryAutoProxyService {
 
             BigDecimal required = money((BigDecimal) preparation.get("requiredAmount"));
             BigDecimal balance = money((BigDecimal) preparation.get("balance"));
-            BigDecimal appliedTopUp = ZERO;
+            BigDecimal appliedTopUp = money(task.getTopUpAmount());
             try {
                 if (balance.compareTo(required) < 0) {
-                    BigDecimal configured = money(value(member.getAutoTopUpAmount(), new BigDecimal("1000")));
-                    BigDecimal topUp = configured.max(required.subtract(balance));
+                    BigDecimal topUp = calculateTopUpAmount(required, balance);
                     Map<String, Object> topUpResult = lotteryService.autoTopUpProxy(userId, member.getId(),
                             task.getPeriod(), topUp);
                     if (!Boolean.TRUE.equals(topUpResult.get("duplicate"))) {
                         appliedTopUp = money(appliedTopUp.add(topUp));
+                        if (!deferBetAfterTopUp(task, userId, preset, required, appliedTopUp)) {
+                            throw new IllegalStateException("自动托补分后延时任务保存失败");
+                        }
+                        return;
                     }
                 }
                 LotteryReqVO.PlaceBet bet = new LotteryReqVO.PlaceBet();
@@ -294,6 +307,39 @@ public class LotteryAutoProxyService {
             }
         }
         finish(taskId, userId, SKIPPED, null, null, ZERO, ZERO, lastError);
+    }
+
+    /** Persist the pause so a restart cannot collapse the top-up approval and bet into the same moment. */
+    private boolean deferBetAfterTopUp(AutoProxyExecutionDO task, Long userId, PresetOrderDO preset,
+                                       BigDecimal required, BigDecimal appliedTopUp) {
+        LocalDateTime nextBetAt = LocalDateTime.now()
+                .plusSeconds(ThreadLocalRandom.current().nextLong(5, 31));
+        int claimedVersion = value(task.getVersion(), 0) + 1;
+        int deferred = DataPermissionUtils.executeIgnore(() -> executionMapper.update(null,
+                new LambdaUpdateWrapper<AutoProxyExecutionDO>().eq(AutoProxyExecutionDO::getId, task.getId())
+                        .eq(AutoProxyExecutionDO::getUserId, userId)
+                        .eq(AutoProxyExecutionDO::getStatus, RUNNING)
+                        .eq(AutoProxyExecutionDO::getVersion, claimedVersion)
+                        .set(AutoProxyExecutionDO::getStatus, SCHEDULED)
+                        .set(AutoProxyExecutionDO::getPresetOrderId, preset.getId())
+                        .set(AutoProxyExecutionDO::getContent, preset.getContent())
+                        .set(AutoProxyExecutionDO::getRequiredAmount, money(required))
+                        .set(AutoProxyExecutionDO::getTopUpAmount, money(appliedTopUp))
+                        .set(AutoProxyExecutionDO::getScheduledAt, nextBetAt)
+                        .set(AutoProxyExecutionDO::getStartedAt, null)
+                        .set(AutoProxyExecutionDO::getCompletedAt, null)
+                        .set(AutoProxyExecutionDO::getError, "")
+                        .set(AutoProxyExecutionDO::getVersion, claimedVersion + 1)));
+        return deferred == 1;
+    }
+
+    /** Auto proxy credits are whole thousands: any positive shortage rounds up, with a minimum of 1000. */
+    private BigDecimal calculateTopUpAmount(BigDecimal required, BigDecimal balance) {
+        BigDecimal shortage = money(required).subtract(money(balance));
+        if (shortage.signum() <= 0) return ZERO;
+        BigDecimal roundedShortage = shortage.divide(TOP_UP_UNIT, 0, RoundingMode.CEILING)
+                .multiply(TOP_UP_UNIT);
+        return money(roundedShortage.max(TOP_UP_UNIT));
     }
 
     /** Keep the actual starts apart even when a poller was delayed or multiple due slots accumulated. */

@@ -154,7 +154,8 @@ public class LotteryRobotReplyTemplate {
         String amountText = number(amount);
         if ("已通过".equals(status)) {
             return "上分".equals(type)
-                    ? "@" + memberName + "\n审批通过[加油" + amountText + "]\n现在:" + number(balance)
+                    ? "@" + memberName + "\n审批通过[加油" + balanceAmount(amount) + "]\n现在:"
+                            + balanceAmount(balance)
                     : "@" + memberName + "\n考核成功下" + amountText + "\n现在:" + number(balance);
         }
         return "@" + memberName + "\n" + type + "审核不通过["
@@ -366,6 +367,10 @@ public class LotteryRobotReplyTemplate {
             return "0";
         }
         return value.stripTrailingZeros().toPlainString();
+    }
+
+    private String balanceAmount(BigDecimal value) {
+        return value == null ? "0.00" : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private String periodSuffix(String period) {

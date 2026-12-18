@@ -3547,6 +3547,11 @@ public class LotteryServiceImpl implements LotteryService {
                                                Map<String, Integer> avatarByMemberId,
                                                Map<String, Integer> avatarByMemberName) {
         Map<String, Object> result = messageMap(item);
+        boolean automaticProxy = TYPE_AUTO_PROXY.equals(item.getMessageType());
+        // Automatic proxies participate in the group timeline as ordinary players. Keep the immutable database
+        // classification for accounting, but never expose it to the room UI or let an older client hide the
+        // transfer message because it knows the internal AUTO_PROXY marker.
+        if (automaticProxy) result.put("messageType", TYPE_PLAYER);
         if (Set.of(COMMAND_DRAW_RESULT, "DRAW_REQUEST").contains(item.getCommandType())
                 && StrUtil.isNotBlank(item.getDrawImage())) {
             result.put("drawImage", messageDrawImage(item));
@@ -3558,7 +3563,8 @@ public class LotteryServiceImpl implements LotteryService {
             playerReply = "";
         }
         result.put("own", own);
-        result.put("adminTransfer", StrUtil.startWith(item.getExternalId(), "admin-transfer:"));
+        result.put("adminTransfer", !automaticProxy
+                && StrUtil.startWith(item.getExternalId(), "admin-transfer:"));
         Integer memberAvatar = StrUtil.isNotBlank(item.getMemberId()) ? avatarByMemberId.get(item.getMemberId())
                 : avatarByMemberName.get(item.getMember());
         result.put("memberAvatar", value(memberAvatar, 1));
