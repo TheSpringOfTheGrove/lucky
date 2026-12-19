@@ -791,6 +791,26 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsMultilineUpperPrizePoolsWithSharedFourFixedSuffix() {
+        String command = "554\n551上奖四定各1";
+        List<LotteryBettingService.ParsedBet> expected = new java.util.ArrayList<>(
+                service.parse("554上奖四定各1", odds));
+        expected.addAll(service.parse("551上奖四定各1", odds));
+
+        List<LotteryBettingService.ParsedCommand> parsed = service.parseCommands(command, odds);
+        assertThat(parsed).extracting(LotteryBettingService.ParsedCommand::content)
+                .containsExactly("554上奖四定各1", "551上奖四定各1");
+        assertThat(parsed).flatExtracting(LotteryBettingService.ParsedCommand::items)
+                .hasSize(212).containsExactlyElementsOf(expected);
+        assertThat(service.splitCommandsForDisplay(command))
+                .containsExactly("554上奖四定各1", "551上奖四定各1");
+
+        assertThat(service.parse("221\n226\n225上奖四定各0.5", odds)).hasSize(318);
+        assertThat(service.splitCommandsForDisplay("221\n226\n225上奖四定各0.5"))
+                .containsExactly("221上奖四定各0.5", "226上奖四定各0.5", "225上奖四定各0.5");
+    }
+
+    @Test
     void supportsReferenceRoomInheritedFiltersAndInventoryPairing() {
         assertThat(service.parse("千01245679百01245679除对数除两数合1各1", odds)).hasSize(48);
         assertThat(service.parse("千13456789十03456789除两数合12除两兄弟各1", odds)).hasSize(39);

@@ -2082,6 +2082,8 @@ public class LotteryBettingService {
     private List<String> splitCommands(String rawContent) {
         String value = rawContent == null ? "" : rawContent.trim();
         if (value.isEmpty()) return List.of(value);
+        List<String> inheritedUpperPrizeCommands = splitInheritedMultilineUpperPrizeCommands(value);
+        if (inheritedUpperPrizeCommands != null) return inheritedUpperPrizeCommands;
         List<String> explicitCommands = Arrays.stream(value.split("[，,、；;\\r\\n]+"))
                 .map(String::trim).filter(command -> !command.isEmpty()).toList();
         if (explicitCommands.size() > 1 && explicitCommands.stream().allMatch(this::hasAmountSuffix)) {
@@ -2111,6 +2113,30 @@ public class LotteryBettingService {
         }
         String remaining = value.substring(start).replaceAll(separatorPattern, "");
         if (!remaining.isEmpty() || commands.size() <= 1) return List.of(value);
+        return commands;
+    }
+
+    /**
+     * Digit-only lines inherit the complete {@code 上奖四定+金额} suffix from the final line. Expanding at the
+     * command boundary keeps persistence and every receipt consistent with the accepted interpretation while
+     * retaining each line as an independent command (including overlapping selections).
+     */
+    private List<String> splitInheritedMultilineUpperPrizeCommands(String value) {
+        String[] lines = value.split("\\R+", -1);
+        if (lines.length < 2) return null;
+        Matcher finalUpperPrize = Pattern.compile(
+                "^([0-9]+)(上奖四(?:字)?定)((?:各|=)" + AMOUNT_VALUE_PATTERN + ")$")
+                .matcher(lines[lines.length - 1].trim());
+        if (!finalUpperPrize.matches()) return null;
+
+        List<String> commands = new ArrayList<>(lines.length);
+        String suffix = finalUpperPrize.group(2) + finalUpperPrize.group(3);
+        for (int index = 0; index < lines.length - 1; index++) {
+            String pool = lines[index].trim();
+            if (!pool.matches("[0-9]+")) return null;
+            commands.add(pool + suffix);
+        }
+        commands.add(finalUpperPrize.group(1) + suffix);
         return commands;
     }
 

@@ -70,6 +70,7 @@ class LotteryRoomAmountCommandTest {
         assertThat(saved.getAllValues()).allSatisfy(message -> {
             assertThat(message.getMemberId()).isEqualTo("M-1");
             assertThat(message.getExternalId()).startsWith("admin-transfer:");
+            assertThat(message.getContent()).isEmpty();
         });
         assertThat(saved.getAllValues().get(0).getReply())
                 .isEqualTo("@广西一哥\n加油：10000\n现在:15000.00");
