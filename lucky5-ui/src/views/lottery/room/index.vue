@@ -676,6 +676,7 @@ const chatMessages = computed<ChatItem[]>(() => {
       /自动托虚拟积分不足|自动托上下分自动审核/.test(amountRecord.remark || '')
     ) continue
     const presentation = roomAmountRecordPresentation(amountRecord)
+    if (presentation.hidden) continue
     const relatedMessage = session.value.messages.find(
       (message) =>
         Boolean(presentation.relatedCommandType) &&

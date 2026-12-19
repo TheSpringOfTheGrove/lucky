@@ -65,7 +65,7 @@ test('manual transfer does not fabricate a member command', () => {
   assert.equal(result.robotReply, '上分已通过')
 })
 
-test('admin top-up shows only the named robot credit without a fake player command', () => {
+test('admin top-up is not synthesized because its persisted approval reply is shown instead', () => {
   const result = roomAmountRecordPresentation({
     member: '22232',
     type: '上分',
@@ -75,12 +75,10 @@ test('admin top-up shows only the named robot credit without a fake player comma
     recordSource: 'ADMIN'
   })
   assert.equal(result.memberCommand, '')
-  assert.equal(result.relatedCommandType, '')
-  assert.equal(result.plainRobotReply, true)
-  assert.equal(result.robotReply, '@22232\n上分10000')
+  assert.equal(result.hidden, true)
 })
 
-test('admin withdrawal shows only the named robot debit without a fake player command', () => {
+test('admin withdrawal is not synthesized because its persisted approval reply is shown instead', () => {
   const result = roomAmountRecordPresentation({
     member: '22232',
     type: '下分',
@@ -90,9 +88,7 @@ test('admin withdrawal shows only the named robot debit without a fake player co
     recordSource: 'ADMIN'
   })
   assert.equal(result.memberCommand, '')
-  assert.equal(result.relatedCommandType, '')
-  assert.equal(result.plainRobotReply, true)
-  assert.equal(result.robotReply, '@22232\n下分250.5')
+  assert.equal(result.hidden, true)
 })
 
 test('member top-up still keeps the member request and audit reply', () => {
@@ -105,6 +101,7 @@ test('member top-up still keeps the member request and audit reply', () => {
     recordSource: 'PLAYER'
   })
   assert.equal(result.memberCommand, '上100.00')
+  assert.equal(result.hidden, false)
   assert.equal(result.plainRobotReply, false)
   assert.equal(result.robotReply, '上分申请已通过')
 })

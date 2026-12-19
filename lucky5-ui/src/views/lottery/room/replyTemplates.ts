@@ -31,6 +31,10 @@ export const roomAmountRecordPresentation = (record: {
   const isAdminTransfer = isTransfer && record.recordSource === 'ADMIN'
   const isMemberRequest = isTransfer && !isAdminTransfer && record.remark !== '后台手动操作'
   return {
+    // Admin transfers already have a persisted DEPOSIT/WITHDRAW message whose content is hidden
+    // and whose robot reply is the only room bubble that should remain. Do not synthesize a
+    // second "@member 上/下分" bubble from the amount record.
+    hidden: isAdminTransfer,
     plainRobotReply: isAdminTransfer,
     relatedCommandType: isAdminTransfer
       ? ''
