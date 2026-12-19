@@ -55,4 +55,5 @@ public interface ErrorCodeConstants {
     ErrorCode MEMBER_DELETE_BLOCKED = new ErrorCode(2_001_000_041, "会员暂不能删除：{}");
     ErrorCode MEMBER_FLOW_CLEAR_BLOCKED = new ErrorCode(2_001_000_042, "会员流水暂不能清理：{}");
     ErrorCode LOTTERY_OWNER_DELETE_BLOCKED = new ErrorCode(2_001_000_043, "账号暂不能删除：{}");
+    ErrorCode BET_DUPLICATE_TOO_SOON = new ErrorCode(2_001_000_044, "相同号码间隔10秒再发");
 }
