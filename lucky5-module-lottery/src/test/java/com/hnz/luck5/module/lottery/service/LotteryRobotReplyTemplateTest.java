@@ -58,6 +58,10 @@ class LotteryRobotReplyTemplateTest {
         assertThat(template.betReceipt("玩家2", "20260809194", "2501各2,5201各2,2015各2", 2, 3,
                 new BigDecimal("6"), new BigDecimal("100")))
                 .contains("【入住时间】194\n2501各2\n5201各2\n2015各2\n【户型审核成功】");
+        assertThat(template.betReceipt("小男孩", "20261219276", "221\n226\n225上奖四定各0.5", 2, 318,
+                new BigDecimal("159"), new BigDecimal("8054.88")))
+                .contains("【入住时间】276\n221上奖四定各0.5\n226上奖四定各0.5"
+                        + "\n225上奖四定各0.5\n【户型审核成功】");
     }
 
     @Test
@@ -197,8 +201,19 @@ class LotteryRobotReplyTemplateTest {
                 new LotteryRobotReplyTemplate.CurrentOrder("20260809194", "千12百34二定各1", false)),
                 new BigDecimal("4374.10")))
                 .isEqualTo("@露露\n【今日房源】：\n【入住时间】194\n654倒二定各10"
-                        + "\n【状态】：房源已提交成功√√√\n\n【入住时间】194\n千12百34二定各1"
+                        + "\n【状态】：房源已提交成功√√√\n\n千12百34二定各1"
                         + "\n【状态】：正在确认明细\n\n【您目前余】\n4374.1");
+        assertThat(template.balance("小男孩", List.of(
+                new LotteryRobotReplyTemplate.CurrentOrder("20261219281",
+                        "221\n226\n225上奖四定各0.5", true),
+                new LotteryRobotReplyTemplate.CurrentOrder("20261219281", "0021倒各3", true)),
+                new BigDecimal("8054.88")))
+                .isEqualTo("@小男孩\n【今日房源】：\n【入住时间】281"
+                        + "\n221上奖四定各0.5\n【状态】：房源已提交成功√√√"
+                        + "\n\n226上奖四定各0.5\n【状态】：房源已提交成功√√√"
+                        + "\n\n225上奖四定各0.5\n【状态】：房源已提交成功√√√"
+                        + "\n\n0021倒各3\n【状态】：房源已提交成功√√√"
+                        + "\n\n【您目前余】\n8054.88");
         assertThat(template.balance("露露", List.of(), new BigDecimal("20031")))
                 .isEqualTo("@露露\n【今日房源】：\n\n【您目前余】\n20031")
                 .doesNotContain("目前无房源");
