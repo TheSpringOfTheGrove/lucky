@@ -195,6 +195,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryAutoProxySeedService autoProxySeedService;
     @Resource private LotteryDrawVerificationService drawVerificationService;
     @Resource private LotteryBalanceLedgerService balanceLedgerService;
+    @Resource private LotteryDuplicateBetGuard duplicateBetGuard;
     @Resource private MarketCredentialService marketCredentialService;
     @Resource private LotteryMarketSyncService marketSyncService;
     @Resource private LotteryMarketRoutingService marketRoutingService;
@@ -1833,6 +1834,11 @@ public class LotteryServiceImpl implements LotteryService {
 
     private BetResult placeBetInternal(LotteryReqVO.PlaceBet reqVO, String actor, String requestedOrderType,
                                        String followId) {
+        return placeBetInternal(reqVO, actor, requestedOrderType, followId, false);
+    }
+
+    private BetResult placeBetInternal(LotteryReqVO.PlaceBet reqVO, String actor, String requestedOrderType,
+                                       String followId, boolean enforceDuplicateInterval) {
         long placementStartedAt = System.nanoTime();
         MemberDO member = StrUtil.isNotBlank(reqVO.getMemberId()) ? requireMember(reqVO.getMemberId())
                 : findMemberByName(reqVO.getMemberName());
@@ -1882,6 +1888,7 @@ public class LotteryServiceImpl implements LotteryService {
         }
         if (issueFreshnessPolicy.isStale(issue)) throw exception(ISSUE_SOURCE_STALE);
         if (issueFreshnessPolicy.isBettingClosed(issue)) throw exception(ISSUE_NOT_OPEN);
+        if (enforceDuplicateInterval) duplicateBetGuard.check(member, reqVO.getContent());
         List<OddDO> odds = getEffectiveOdds(member.getUserId());
         long parseStartedAt = System.nanoTime();
         List<LotteryBettingService.ParsedCommand> parsedCommands = bettingService.parseCommands(reqVO.getContent(), odds);
@@ -3050,7 +3057,7 @@ public class LotteryServiceImpl implements LotteryService {
         bet.setSentAt(reqVO.getSentAt());
         BetResult result;
         try {
-            result = placeBetInternal(bet, actor);
+            result = placeBetInternal(bet, actor, TYPE_PLAYER, null, true);
         } catch (ServiceException ex) {
             if (isBalanceNotEnough(ex)) return balanceNotEnoughReply(member, reqVO);
             if (ISSUE_SOURCE_STALE.getCode().equals(ex.getCode())) return drawSourceStaleReply(member, reqVO);
@@ -3661,7 +3668,7 @@ public class LotteryServiceImpl implements LotteryService {
                     : "room:" + access.mode() + ":" + member.getId() + ":" + reqVO.getExternalId());
             bet.setSentAt(reqVO.getSentAt());
             try {
-                return betResultMap(placeBetInternal(bet, member.getName()));
+                return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, null, true));
             } catch (ServiceException ex) {
                 LotteryReqVO.IncomingMessage rejected = new LotteryReqVO.IncomingMessage();
                 rejected.setMemberId(member.getId());
@@ -3863,7 +3870,9 @@ public class LotteryServiceImpl implements LotteryService {
     private Map<String, Object> betRejectedReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO,
                                                   ServiceException ex) {
         String reason = playerFacingBetRejection(ex);
-        String reply = robotReplyTemplate.betRejected(member.getName(), reqVO.getContent(), reason);
+        String reply = BET_DUPLICATE_TOO_SOON.getCode().equals(ex.getCode())
+                ? robotReplyTemplate.duplicateBetTooSoon(member.getName())
+                : robotReplyTemplate.betRejected(member.getName(), reqVO.getContent(), reason);
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError(value(ex.getMessage(), reason));
@@ -3874,6 +3883,7 @@ public class LotteryServiceImpl implements LotteryService {
 
     private boolean isSafeBetRejection(ServiceException ex) {
         return Set.of(BET_CONTENT_INVALID.getCode(), BET_LIMIT_INVALID.getCode(), PLAY_TYPE_DISABLED.getCode(),
+                BET_DUPLICATE_TOO_SOON.getCode(),
                 PRIVATE_BET_DISABLED.getCode(), INTEGRATION_NOT_READY.getCode(), MARKET_ORDER_UNAVAILABLE.getCode(),
                 MARKET_CONFIG_REQUIRED.getCode(), MARKET_PLAY_UNSUPPORTED.getCode(), MARKET_WRITE_DISABLED.getCode(),
                 MARKET_ACCOUNT_NOT_READY.getCode()).contains(ex.getCode());
@@ -3881,6 +3891,7 @@ public class LotteryServiceImpl implements LotteryService {
 
     private String playerFacingBetRejection(ServiceException ex) {
         if (BET_CONTENT_INVALID.getCode().equals(ex.getCode())) return "指令错误";
+        if (BET_DUPLICATE_TOO_SOON.getCode().equals(ex.getCode())) return "相同号码间隔10秒再发";
         if (BET_LIMIT_INVALID.getCode().equals(ex.getCode())) return "下注金额不符合玩法限额";
         if (PLAY_TYPE_DISABLED.getCode().equals(ex.getCode())) return "当前玩法未开启";
         if (PRIVATE_BET_DISABLED.getCode().equals(ex.getCode())) return "当前会员未开启私聊下注";

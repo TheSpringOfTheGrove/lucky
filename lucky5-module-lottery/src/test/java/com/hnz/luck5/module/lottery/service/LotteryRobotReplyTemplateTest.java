@@ -147,6 +147,8 @@ class LotteryRobotReplyTemplateTest {
                 new BigDecimal("131")))
                 .isEqualTo("@露露\n【房源不足】\n654倒二定各10\n【此需】：360\n【您目前】：131")
                 .doesNotContain("盘口", "外盘");
+        assertThat(template.duplicateBetTooSoon("好心情"))
+                .isEqualTo("@好心情\n相同号码间隔10秒再发");
         assertThat(template.betRejected("露露", "大1各1", "当前玩法暂不可用"))
                 .isEqualTo("@露露\n下注失败\n当前玩法暂不可用")
                 .doesNotContain("盘口", "外盘");
