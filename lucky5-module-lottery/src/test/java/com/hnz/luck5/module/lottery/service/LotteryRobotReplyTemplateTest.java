@@ -57,6 +57,10 @@ class LotteryRobotReplyTemplateTest {
         assertThat(template.betReceipt("玩家2", "20260809194", "2501各2,5201各2,2015各2", 2, 3,
                 new BigDecimal("6"), new BigDecimal("100")))
                 .contains("[挂牌时间]194\n2501各2\n5201各2\n2015各2\n【户型审核成功】");
+        assertThat(template.betReceipt("小男孩", "20261219276", "221\n226\n225上奖四定各0.5", 2, 318,
+                new BigDecimal("159"), new BigDecimal("8054.88")))
+                .contains("[挂牌时间]276\n221上奖四定各0.5\n226上奖四定各0.5"
+                        + "\n225上奖四定各0.5\n【户型审核成功】");
     }
 
     @Test
@@ -190,8 +194,21 @@ class LotteryRobotReplyTemplateTest {
                 new LotteryRobotReplyTemplate.CurrentOrder("20260809194", "千12百34二定各1", false)),
                 new BigDecimal("4374.10")))
                 .isEqualTo("@露露\n【目前房源】：\n[挂牌时间]194\n654倒二定各10"
-                        + "\n【状态】:房源已录入成功✓✓\n\n[挂牌时间]194\n千12百34二定各1"
+                        + "\n【状态】:房源已录入成功✓✓\n\n千12百34二定各1"
                         + "\n【状态】:正在确认明细\n\n【您目前】：\n4374.1");
+        assertThat(template.balance("小男孩", List.of(
+                new LotteryRobotReplyTemplate.CurrentOrder("20261219281",
+                        "221\n226\n225上奖四定各0.5", true),
+                new LotteryRobotReplyTemplate.CurrentOrder("20261219281", "0021倒各3", true)),
+                new BigDecimal("8054.88")))
+                .isEqualTo("@小男孩\n【目前房源】：\n[挂牌时间]281"
+                        + "\n221上奖四定各0.5\n【状态】:房源已录入成功✓✓"
+                        + "\n\n226上奖四定各0.5\n【状态】:房源已录入成功✓✓"
+                        + "\n\n225上奖四定各0.5\n【状态】:房源已录入成功✓✓"
+                        + "\n\n0021倒各3\n【状态】:房源已录入成功✓✓"
+                        + "\n\n【您目前】：\n8054.88");
+        assertThat(template.balance("测试01", List.of(), new BigDecimal("10000")))
+                .isEqualTo("@测试01\n【目前房源】：\n目前无房源\n【您目前】：\n10000");
         assertThat(template.profitLoss("露露", new BigDecimal("1265.70")))
                 .isEqualTo("@露露\nyk：1265.7");
         assertThat(template.periodSummary(List.of("[露露]654倒二定各10", "[露露]654倒二定各10")))
