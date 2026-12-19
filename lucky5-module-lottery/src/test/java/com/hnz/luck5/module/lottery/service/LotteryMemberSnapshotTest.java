@@ -7,12 +7,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Map;
 
@@ -20,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class LotteryMemberSnapshotTest {
@@ -90,5 +96,29 @@ class LotteryMemberSnapshotTest {
             assertThat(snapshot.get("totalBet")).isEqualTo(new BigDecimal("88.50"));
             assertThat(snapshot.get("profitLoss")).isEqualTo(new BigDecimal("12.25"));
         });
+    }
+
+    @Test
+    void statisticsUseCompletedMarketSessionRanges() {
+        when(memberMapper.selectMemberStatistics(eq(1L), eq(1L), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(List.of());
+        LocalDate today = LocalDate.now();
+
+        service.getMemberStatistics(1);
+        service.getMemberStatistics(2);
+        service.getMemberStatistics(3);
+
+        ArgumentCaptor<LocalDateTime> startCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        ArgumentCaptor<LocalDateTime> endCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(memberMapper, times(3)).selectMemberStatistics(eq(1L), eq(1L), startCaptor.capture(),
+                endCaptor.capture());
+        assertThat(startCaptor.getAllValues()).containsExactly(
+                today.minusDays(1).atTime(8, 0),
+                today.minusDays(2).atTime(8, 0),
+                today.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY)).atTime(8, 0));
+        assertThat(endCaptor.getAllValues()).containsExactly(
+                today.atTime(5, 0),
+                today.minusDays(1).atTime(5, 0),
+                today.atTime(5, 0));
     }
 }

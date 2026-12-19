@@ -17,7 +17,7 @@ const lines = computed(() => receiptText(props.value).split('\n'))
 <style scoped>
 .cancel-success-receipt {
   margin: 6px;
-  font-family: 'Times New Roman', SimSun, '宋体', serif;
+  font-family: monospace;
   font-size: 16px;
   font-weight: 400;
   line-height: 18px;

@@ -47,7 +47,7 @@ const image = computed(() =>
 }
 
 .message-content--receipt {
-  font-family: 'Times New Roman', SimSun, '宋体', serif;
+  font-family: monospace;
   font-weight: 400;
 }
 

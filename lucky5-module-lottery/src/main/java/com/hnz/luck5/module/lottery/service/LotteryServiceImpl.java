@@ -49,6 +49,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
@@ -103,6 +104,8 @@ public class LotteryServiceImpl implements LotteryService {
     private static final int PLAYER_AVATAR_COUNT = LotteryMemberAvatar.COUNT;
     private static final Duration MEMBER_HEARTBEAT_WRITE_INTERVAL = Duration.ofSeconds(15);
     private static final Duration MEMBER_ONLINE_TIMEOUT = Duration.ofSeconds(90);
+    private static final LocalTime MEMBER_STATISTICS_OPEN_TIME = LocalTime.of(8, 0);
+    private static final LocalTime MEMBER_STATISTICS_CLOSE_TIME = LocalTime.of(5, 0);
     private static final Duration ROOM_CLIENT_TIME_TOLERANCE = Duration.ofMinutes(10);
 
     private static final Duration ROOM_SHARED_READ_TTL = Duration.ofMillis(500);
@@ -372,7 +375,7 @@ public class LotteryServiceImpl implements LotteryService {
 
     @Override
     public List<Map<String, Object>> getMemberStatistics(Integer timeType) {
-        HistoryRange range = historyRange(timeType);
+        HistoryRange range = memberStatisticsRange(timeType);
         if (range.start() == null || range.end() == null) {
             return memberMapper.selectList(new LambdaQueryWrapper<MemberDO>().orderByAsc(MemberDO::getId)).stream()
                     .map(item -> map("id", item.getId(), "totalBet", money(item.getTotalBet()),
@@ -1277,6 +1280,24 @@ public class LotteryServiceImpl implements LotteryService {
             case 2 -> new HistoryRange(today.minusDays(1).atStartOfDay(), today.atStartOfDay());
             case 3 -> new HistoryRange(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(),
                     today.plusDays(1).atStartOfDay());
+            default -> new HistoryRange(null, null);
+        };
+    }
+
+    /**
+     * Member turnover follows the completed market session rather than a calendar day:
+     * the market opens at 08:00 and closes at 05:00 on the following date.
+     */
+    private HistoryRange memberStatisticsRange(Integer timeType) {
+        int normalized = timeType == null ? 1 : timeType;
+        LocalDate today = LocalDate.now();
+        return switch (normalized) {
+            case 1 -> new HistoryRange(today.minusDays(1).atTime(MEMBER_STATISTICS_OPEN_TIME),
+                    today.atTime(MEMBER_STATISTICS_CLOSE_TIME));
+            case 2 -> new HistoryRange(today.minusDays(2).atTime(MEMBER_STATISTICS_OPEN_TIME),
+                    today.minusDays(1).atTime(MEMBER_STATISTICS_CLOSE_TIME));
+            case 3 -> new HistoryRange(today.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY))
+                    .atTime(MEMBER_STATISTICS_OPEN_TIME), today.atTime(MEMBER_STATISTICS_CLOSE_TIME));
             default -> new HistoryRange(null, null);
         };
     }

@@ -2404,7 +2404,7 @@ onBeforeUnmount(() => {
 
 .chat-bubble pre.reference-receipt {
   margin-bottom: 0;
-  font-family: 'Times New Roman', SimSun, '宋体', serif;
+  font-family: monospace;
   font-weight: 400;
 }
 
@@ -2479,7 +2479,7 @@ onBeforeUnmount(() => {
 .cancel-link {
   display: block;
   margin: 18px 6px 6px;
-  font: 400 16px/18px 'Times New Roman', SimSun, '宋体', serif;
+  font: 400 16px/18px monospace;
 }
 
 .cancel-link {

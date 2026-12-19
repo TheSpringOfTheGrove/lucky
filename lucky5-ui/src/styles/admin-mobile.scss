@@ -104,6 +104,17 @@ body.lucky-admin-theme .legacy-mobile-table--member-scroll {
   .member-boolean {
     min-width: max-content;
   }
+  .member-name {
+    display: inline-block;
+    width: 2em;
+    min-width: 2em;
+    max-width: 2em;
+    line-height: 1.4;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-all !important;
+    vertical-align: top;
+  }
   .member-identity {
     flex-wrap: nowrap;
   }
@@ -274,6 +285,9 @@ body.lucky-admin-theme .dashboard-breadcrumb {
       }
     }
     .lucky-admin-drawer-mask {
+      left: 230px !important;
+      background: transparent !important;
+      opacity: 1 !important;
       overscroll-behavior: none;
       touch-action: none;
     }
@@ -294,6 +308,9 @@ body.lucky-admin-theme .dashboard-breadcrumb {
       > .el-scrollbar > .el-scrollbar__bar {
         display: none;
       }
+    }
+    .lucky-admin-content-shell--drawer-open {
+      transform: translateX(230px);
     }
     .luck-layout .lucky-admin-view {
       min-height: calc(100vh - 100px) !important;

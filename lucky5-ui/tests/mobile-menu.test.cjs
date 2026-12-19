@@ -9,6 +9,7 @@ const source = readFileSync(
   resolve(__dirname, '../src/layout/components/Menu/src/Menu.vue'),
   'utf8'
 )
+const mobileStyles = readFileSync(resolve(__dirname, '../src/styles/admin-mobile.scss'), 'utf8')
 const script = source.match(/<script lang="tsx">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('Menu.tsx', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 let handler
@@ -32,7 +33,10 @@ function menu(mobile) {
     horizontalOverflowOpened: { value: true },
     props: {},
     isUrl: (path) => path.startsWith('https://'),
-    window: { open: (path) => events.push(['open', path]) },
+    window: {
+      innerWidth: mobile ? 375 : 1024,
+      open: (path) => events.push(['open', path])
+    },
     permissionStore: { getRouters: [] },
     findRouteByPath: () => undefined,
     createRouteLocation: (path) => ({ path }),
@@ -75,4 +79,15 @@ test('mobile external links also close the menu before opening', () => {
     ['collapse', true],
     ['open', 'https://example.com']
   ])
+})
+
+test('opening the mobile menu pushes page content instead of tinting it', () => {
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-content-shell--drawer-open\s*\{\s*transform:\s*translateX\(230px\);\s*\}/
+  )
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-drawer-mask\s*\{[^}]*left:\s*230px\s*!important;[^}]*background:\s*transparent\s*!important;/s
+  )
 })
