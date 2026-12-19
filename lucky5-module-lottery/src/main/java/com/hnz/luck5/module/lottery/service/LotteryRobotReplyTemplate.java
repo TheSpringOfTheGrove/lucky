@@ -50,10 +50,11 @@ public class LotteryRobotReplyTemplate {
         String orders = currentOrders.isEmpty() ? "目前无房源" : currentOrders.stream()
                 .map(order -> "[挂牌时间]" + periodSuffix(order.period()) + "\n" + displayCommands(order.content())
                         + "\n【状态】:" + (order.confirmed() ? "房源已录入成功✓✓" : "正在确认明细"))
-                .reduce((left, right) -> left + "\n" + right)
+                .reduce((left, right) -> left + "\n\n" + right)
                 .orElse("目前无房源");
         return "@" + memberName + "\n【目前房源】：\n" + orders
-                + "\n【您目前】：\n" + number(balance);
+                + (currentOrders.isEmpty() ? "\n" : "\n\n")
+                + "【您目前】：\n" + number(balance);
     }
 
     public String profitLoss(String memberName, BigDecimal profitLoss) {
