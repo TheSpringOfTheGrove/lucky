@@ -510,6 +510,7 @@ onBeforeUnmount(stopMemberRefresh)
         <el-table-column
           label="微信/飞鱼/蓝鲸昵称"
           min-width="170"
+          mobile-width="34"
           class-name="legacy-mobile-table__stacked-header-column"
         >
           <template #header>
@@ -524,21 +525,32 @@ onBeforeUnmount(stopMemberRefresh)
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="昵称" width="50">
+        <el-table-column label="昵称" width="50" mobile-width="34">
           <template #default="{ row }">
             <span class="member-name" :class="{ 'member-name--eating': row.eatEnabled }">{{
               row.name
             }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="balance" label="积分" min-width="90" />
-        <el-table-column label="投分" min-width="90"
+        <el-table-column prop="balance" label="积分" min-width="90" mobile-width="36" />
+        <el-table-column label="投分" min-width="90" mobile-width="36"
           ><template #default="{ row }">{{ row.totalBet || 0 }}</template></el-table-column
         >
-        <el-table-column label="盈亏" min-width="90"
+        <el-table-column label="盈亏" min-width="90" mobile-width="36"
           ><template #default="{ row }">{{ row.profitLoss || 0 }}</template></el-table-column
         >
-        <el-table-column label="自动托" width="80" align="center">
+        <el-table-column
+          label="自动托"
+          width="80"
+          mobile-width="24"
+          align="center"
+          class-name="member-auto-proxy-column"
+        >
+          <template #header>
+            <span class="member-auto-proxy-header" aria-label="自动托">
+              <span>自</span><span>动</span><span>托</span>
+            </span>
+          </template>
           <template #default="{ row }">
             <span
               class="member-boolean"
@@ -548,7 +560,7 @@ onBeforeUnmount(stopMemberRefresh)
             >
           </template>
         </el-table-column>
-        <el-table-column label="吃" width="60" align="center">
+        <el-table-column label="吃" width="60" mobile-width="22" align="center">
           <template #default="{ row }">
             <span
               class="member-boolean"
@@ -558,7 +570,7 @@ onBeforeUnmount(stopMemberRefresh)
             >
           </template>
         </el-table-column>
-        <el-table-column label="查" width="60" align="center">
+        <el-table-column label="查" width="60" mobile-width="22" align="center">
           <template #default="{ row }">
             <span
               class="member-boolean"
@@ -568,7 +580,7 @@ onBeforeUnmount(stopMemberRefresh)
             >
           </template>
         </el-table-column>
-        <el-table-column label="绑定" width="70" align="center">
+        <el-table-column label="绑定" width="70" mobile-width="30" align="center">
           <template #default="{ row }">
             <span
               class="member-boolean"

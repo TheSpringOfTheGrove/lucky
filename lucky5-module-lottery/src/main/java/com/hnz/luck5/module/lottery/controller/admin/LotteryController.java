@@ -305,6 +305,12 @@ public class LotteryController {
         return success(lotteryService.getAmountRecords());
     }
 
+    @GetMapping("/amount-records/pending-notices")
+    @PreAuthorize("@ss.hasPermission('lottery:amount:manage')")
+    public CommonResult<List<Map<String, Object>>> getPendingAmountReviewNotices() {
+        return success(lotteryService.getPendingAmountReviewNotices());
+    }
+
     @GetMapping("/amount-records/page")
     @PreAuthorize("@ss.hasPermission('lottery:amount:manage')")
     public CommonResult<Map<String, Object>> getAmountRecordPage(@Valid LotteryReqVO.AmountRecordPage reqVO) {

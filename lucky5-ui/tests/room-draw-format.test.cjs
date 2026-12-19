@@ -9,7 +9,17 @@ const source = readFileSync(resolve(__dirname, '../src/views/lottery/room/index.
 const ast = ts.createSourceFile('room.ts', source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1], ts.ScriptTarget.Latest, true)
 const functions = {}
 function visit(node) {
-  if (ts.isVariableDeclaration(node) && ['chatMessages', 'persistedDrawFromMessage', 'refreshCompletedDrawMessage'].includes(node.name.getText(ast))) {
+  if (
+    ts.isVariableDeclaration(node) &&
+    [
+      'compareIssuePeriods',
+      'compareChatChronology',
+      'orderIssueSequenceMessages',
+      'chatMessages',
+      'persistedDrawFromMessage',
+      'refreshCompletedDrawMessage'
+    ].includes(node.name.getText(ast))
+  ) {
     functions[node.name.getText(ast)] = node.initializer.getText(ast)
   }
   ts.forEachChild(node, visit)
@@ -25,7 +35,19 @@ function fixture() {
     playerSentAtOverrides: { value: {} }, orderById: { value: {} }, requestedDrawMessagePeriod: '',
     roomReplyTemplates: { welcome: () => 'welcome', draw: () => 'formal draw', issueTransition: status => status },
     formatRobotReply: reply => reply, money: value => Number(value || 0).toFixed(2),
-    resolveDragonTiger: () => '虎', loadSession: async () => { refreshes++ }
+    resolveDragonTiger: () => '虎',
+    transferPendingReply: message => {
+      const finalReply = message.reply?.trim() || ''
+      if (
+        !['DEPOSIT_REQUEST', 'WITHDRAW_REQUEST'].includes(message.commandType) ||
+        message.adminTransfer ||
+        message.messageType === 'AUTO_PROXY' ||
+        !finalReply ||
+        /请稍(?:等|后)/.test(finalReply)
+      ) return ''
+      return `@${message.member}\n请稍后`
+    },
+    loadSession: async () => { refreshes++ }
   }
   const script = Object.entries(functions).map(([name, value]) => `globalThis.${name} = ${value}`).join('\n')
   runInNewContext(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context)
@@ -49,7 +71,9 @@ test('only the immutable saved image renders, once per period, after payout and 
     { id: 3, commandType: 'PAYOUT_SUMMARY', period: '20260928238', reply: 'payout', content: '', own: false, createdAt: '2026-09-28T19:50:06' },
     saved(1), saved(2)
   ]
-  context.session.value.issueTransitions = [{ id: 1, status: 'OPEN', createdAt: '2026-09-28T19:50:06' }]
+  context.session.value.issueTransitions = [
+    { id: 1, period: '20260928239', status: 'OPEN', createdAt: '2026-09-28T19:50:06' }
+  ]
   const draws = context.chatMessages.value.filter(message => message.type === 'draw')
   assert.equal(draws.length, 1)
   assert.equal(draws[0].drawImage, 'data:image/svg+xml;base64,saved')

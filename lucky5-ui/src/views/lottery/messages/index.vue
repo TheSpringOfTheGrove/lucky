@@ -14,12 +14,12 @@ const period = ref('')
 const content = ref('')
 const nickname = ref('')
 const rows = ref<LotteryMessageRow[]>([])
-const loading = ref(false)
 const pageNo = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 const isMobile = useMediaQuery('(max-width: 767px)')
 const useMobileCards = false
+let loadSequence = 0
 
 const startRow = computed(() => (total.value ? (pageNo.value - 1) * pageSize.value + 1 : 0))
 const endRow = computed(() => Math.min(pageNo.value * pageSize.value, total.value))
@@ -33,14 +33,11 @@ const query = (): LotteryMessagePageParams => ({
 })
 
 const load = async () => {
-  loading.value = true
-  try {
-    const result = await getMessagesApi(query())
-    rows.value = result.list || []
-    total.value = Number(result.total || 0)
-  } finally {
-    loading.value = false
-  }
+  const sequence = ++loadSequence
+  const result = await getMessagesApi(query())
+  if (sequence !== loadSequence) return
+  rows.value = result.list || []
+  total.value = Number(result.total || 0)
 }
 
 const search = () => {
@@ -75,7 +72,7 @@ onMounted(load)
       </div>
     </div>
 
-    <el-card v-loading="loading" class="legacy-list-box" shadow="never">
+    <el-card class="legacy-list-box" shadow="never">
       <div v-if="useMobileCards" class="message-mobile-list">
         <article v-for="row in rows" :key="row.id" class="lucky-mobile-card message-mobile-item">
           <div class="lucky-mobile-card__title">

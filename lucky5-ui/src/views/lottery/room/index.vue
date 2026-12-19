@@ -590,13 +590,15 @@ const chatMessages = computed<ChatItem[]>(() => {
       : undefined
     const showSharedRobotReply =
       session.value.room.mode === 'GROUP' && message.own === false && Boolean(message.reply)
-    const hiddenDepositCommand =
-      message.commandType === 'DEPOSIT_REQUEST' &&
-      (message.own === false || message.adminTransfer)
+    const hiddenTransferCommand =
+      ['DEPOSIT_REQUEST', 'WITHDRAW_REQUEST'].includes(message.commandType) &&
+      (message.adminTransfer ||
+        message.messageType === 'AUTO_PROXY' ||
+        (message.commandType === 'DEPOSIT_REQUEST' && message.own === false))
     const showDailyClosingGreeting = message.commandType === 'DAILY_CLOSING_GREETING' && Boolean(message.reply)
     if (
       message.content?.trim() &&
-      !hiddenDepositCommand &&
+      !hiddenTransferCommand &&
       !['SETTLEMENT', 'PERIOD_SUMMARY', 'PAYOUT_SUMMARY', 'CANCEL_SUCCESS'].includes(message.commandType)
     ) {
       messages.push({

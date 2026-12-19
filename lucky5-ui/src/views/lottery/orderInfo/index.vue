@@ -11,6 +11,7 @@ import {
 } from '@/api/lottery'
 import { useLucky5Store } from '@/store/modules/lottery'
 import { legacyFooterHeaders } from '@/views/lottery/utils/legacyTable'
+import { splitOrderCreatedAt } from './time'
 
 const store = useLucky5Store()
 const nickname = ref('')
@@ -297,7 +298,12 @@ const cancelOrder = async (row: any) => {
         <el-empty v-if="!rows.length" description="暂无数据" :image-size="64" />
       </div>
       <LegacyTable v-else :data="rows" row-key="id" border class="order-info-table" show-summary :summary-method="legacyFooterHeaders">
-        <el-table-column prop="period" label="期号" min-width="105" />
+        <el-table-column
+          prop="period"
+          label="期号"
+          min-width="105"
+          class-name="order-period-column"
+        />
         <el-table-column label="文本" min-width="380" align="left" class-name="order-text-cell">
           <template #default="{ row }">
             <el-link
@@ -311,7 +317,16 @@ const cancelOrder = async (row: any) => {
           </template>
         </el-table-column>
         <el-table-column prop="member" label="会员" min-width="68" />
-        <el-table-column prop="amount" label="总金额" min-width="85" />
+        <el-table-column
+          prop="amount"
+          label="总金额"
+          min-width="85"
+          class-name="order-amount-column"
+        >
+          <template #default="{ row }">
+            <span class="order-amount-value">{{ row.amount }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" min-width="76" align="center">
           <template #default="{ row }">
             <el-tag :type="statusTagType(displayStatus(row))">{{ displayStatus(row) }}</el-tag>
@@ -320,7 +335,21 @@ const cancelOrder = async (row: any) => {
         <el-table-column label="来源" min-width="64">
           <template #default>网页</template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" min-width="150" />
+        <el-table-column
+          prop="createdAt"
+          label="创建时间"
+          min-width="150"
+          class-name="order-created-time-column"
+        >
+          <template #default="{ row }">
+            <span class="order-created-time">
+              <span>{{ splitOrderCreatedAt(row.createdAt).date }}</span>
+              <span v-if="splitOrderCreatedAt(row.createdAt).time">{{
+                splitOrderCreatedAt(row.createdAt).time
+              }}</span>
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="" width="110" fixed="right" align="center">
           <template #default="{ row }">
             <el-button
@@ -637,6 +666,13 @@ const cancelOrder = async (row: any) => {
   color: #367fa9;
 }
 
+.order-created-time {
+  display: inline-flex;
+  gap: 0.25em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (width <= 600px) {
   .order-info-toolbar {
     margin-bottom: 20px;
@@ -655,6 +691,46 @@ const cancelOrder = async (row: any) => {
 
   .order-pagination :deep(.el-pagination) {
     justify-content: center;
+  }
+
+  .order-info-table :deep(.order-period-column),
+  .order-info-table :deep(.order-created-time-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 4px;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .order-info-table :deep(.order-text-cell) {
+    width: calc(6em + 16px);
+    min-width: calc(6em + 16px);
+    max-width: calc(6em + 16px);
+  }
+
+  .order-info-table :deep(.order-amount-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 4px;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .order-amount-value {
+    display: inline-block;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .order-created-time {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.35;
   }
 
   :deep(.order-detail-dialog) {

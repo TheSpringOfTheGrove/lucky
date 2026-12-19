@@ -138,12 +138,52 @@ const totals = computed(() => ({
         <el-empty v-if="!rows.length" description="暂无数据" :image-size="64" />
       </div>
       <LegacyTable v-else :data="rows" row-key="periods" border class="history-table" empty-text="No data available in table" show-summary :summary-method="legacyFooterHeaders">
-        <el-table-column prop="periods" label="期号" min-width="160" />
-        <el-table-column prop="zongTou" label="投额" min-width="110" />
-        <el-table-column prop="zhongJiang" label="中奖" min-width="110" />
-        <el-table-column prop="yinKui" label="盈亏" min-width="110" />
-        <el-table-column prop="shiTou" label="实投" min-width="110" />
-        <el-table-column prop="betMoney" label="网盘下单" min-width="130" />
+        <el-table-column
+          prop="periods"
+          label="期号"
+          min-width="160"
+          class-name="history-content-column history-horizontal-column"
+        />
+        <el-table-column
+          prop="zongTou"
+          label="投额"
+          min-width="110"
+          class-name="history-content-column history-horizontal-column"
+        />
+        <el-table-column
+          prop="zhongJiang"
+          label="中奖"
+          min-width="110"
+          class-name="history-content-column history-vertical-label-column"
+        >
+          <template #header>
+            <span class="history-vertical-header">中奖</span>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="yinKui"
+          label="盈亏"
+          min-width="110"
+          class-name="history-content-column history-horizontal-column"
+        />
+        <el-table-column
+          prop="shiTou"
+          label="实投"
+          min-width="110"
+          class-name="history-content-column history-horizontal-column history-real-bet-column"
+        />
+        <el-table-column
+          prop="betMoney"
+          label="网盘下单"
+          min-width="130"
+          class-name="history-content-column history-vertical-label-column"
+        >
+          <template #header>
+            <span class="history-market-header" aria-label="网盘下单">
+              <span>网</span><span>盘</span><span>下</span><span>单</span>
+            </span>
+          </template>
+        </el-table-column>
       </LegacyTable>
       <div class="history-pagination">
         <span>显示{{ total }}个条目中的{{ startRow }}到{{ endRow }}</span>
@@ -251,6 +291,10 @@ const totals = computed(() => ({
   font-size: 15px;
 }
 
+.history-table :deep(td.history-real-bet-column) {
+  color: #f00;
+}
+
 .history-table :deep(.el-table__empty-block) {
   left: 0;
   width: 100% !important;
@@ -323,6 +367,50 @@ const totals = computed(() => ({
   .history-pagination__buttons {
     position: static;
     transform: none;
+  }
+
+  .history-table :deep(.history-content-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 3px;
+    padding-left: 3px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .history-table :deep(.history-horizontal-column) {
+    text-align: left !important;
+  }
+
+  .history-table :deep(th.history-vertical-label-column) {
+    min-width: 24px;
+    text-align: center !important;
+  }
+
+  .history-vertical-header {
+    display: inline-block;
+    line-height: 1.15;
+    letter-spacing: 1px;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  .history-market-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  .history-market-header > span {
+    width: 1em;
+    flex: 0 0 1em;
+    text-align: center;
   }
 }
 </style>

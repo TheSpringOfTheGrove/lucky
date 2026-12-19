@@ -73,6 +73,11 @@ const legacyAmount = (row: Record<string, any>) => {
   const amount = Number(row.amount || 0)
   return row.type === '下分' && amount > 0 ? -amount : amount
 }
+const splitCreatedAt = (value: unknown) => {
+  const text = String(value ?? '').trim()
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?$/)
+  return match ? { date: match[1], time: match[2] } : { date: text, time: '' }
+}
 
 watch(pageSize, () => {
   page.value = 1
@@ -141,21 +146,64 @@ const audit = async (row: any, status: '已通过' | '已拒绝') => {
         :summary-method="legacyFooterHeaders"
       >
         <el-table-column prop="member" label="昵称" min-width="140" />
-        <el-table-column label="分数" min-width="100">
-          <template #default="{ row }">{{ legacyAmount(row) }}</template>
+        <el-table-column label="分数" min-width="100" class-name="amount-record-score-column">
+          <template #default="{ row }">
+            <span class="amount-record-score">{{ legacyAmount(row) }}</span>
+          </template>
         </el-table-column>
         <el-table-column prop="type" label="类型" min-width="100" />
-        <el-table-column label="状态" min-width="110">
-          <template #default="{ row }">{{ legacyStatus(row.status) }}</template>
-        </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" min-width="200" />
-        <el-table-column label="操作" width="150">
+        <el-table-column label="状态" min-width="110" class-name="amount-record-status-column">
+          <template #header>
+            <span class="amount-record-status-header">状态</span>
+          </template>
           <template #default="{ row }">
-            <div v-if="row.status === '待审核'" class="lucky-table-actions">
-              <el-button size="small" type="warning" @click="audit(row, '已通过')">通过</el-button>
-              <el-button size="small" type="danger" @click="audit(row, '已拒绝')">拒绝</el-button>
+            <span class="amount-record-status-value">{{ legacyStatus(row.status) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="createdAt"
+          label="创建时间"
+          min-width="200"
+          class-name="amount-record-created-time-column"
+        >
+          <template #default="{ row }">
+            <span class="amount-record-created-time">
+              <span>{{ splitCreatedAt(row.createdAt).date }}</span>
+              <span v-if="splitCreatedAt(row.createdAt).time">{{
+                splitCreatedAt(row.createdAt).time
+              }}</span>
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" class-name="amount-record-operation-column">
+          <template #header>
+            <span class="amount-record-operation-header">操作</span>
+          </template>
+          <template #default="{ row }">
+            <div
+              v-if="row.status === '待审核'"
+              class="lucky-table-actions amount-record-operation-actions"
+            >
+              <el-button
+                size="small"
+                type="warning"
+                aria-label="通过"
+                @click="audit(row, '已通过')"
+              >
+                <span class="amount-record-action-text">通过</span>
+                <span class="amount-record-action-symbol" aria-hidden="true">√</span>
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                aria-label="拒绝"
+                @click="audit(row, '已拒绝')"
+              >
+                <span class="amount-record-action-text">拒绝</span>
+                <span class="amount-record-action-symbol" aria-hidden="true">×</span>
+              </el-button>
             </div>
-            <span v-else>{{ legacyStatus(row.status) }}</span>
+            <span v-else class="amount-record-operation-status">{{ legacyStatus(row.status) }}</span>
           </template>
         </el-table-column>
       </LegacyTable>
@@ -235,6 +283,10 @@ const audit = async (row: any, status: '已通过' | '已拒绝') => {
   border-color: #009abf !important;
 }
 
+.amount-record-action-symbol {
+  display: none;
+}
+
 .amount-record-table :deep(th.el-table__cell) {
   height: 40px;
   padding: 0;
@@ -310,6 +362,110 @@ const audit = async (row: any, status: '已通过' | '已拒绝') => {
     bottom: 0;
     left: 0;
     transform: none;
+  }
+
+  .amount-record-table :deep(.amount-record-score-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 4px;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .amount-record-score {
+    display: inline-block;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .amount-record-table :deep(.amount-record-status-column) {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    padding-right: 3px;
+    padding-left: 3px;
+    text-align: center !important;
+  }
+
+  .amount-record-status-header,
+  .amount-record-status-value {
+    display: inline-block;
+    line-height: 1.15;
+    letter-spacing: 1px;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  .amount-record-table :deep(.amount-record-created-time-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 4px;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .amount-record-created-time {
+    display: inline-flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.35;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .amount-record-table :deep(.amount-record-operation-column) {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    padding-right: 3px;
+    padding-left: 3px;
+    text-align: center !important;
+  }
+
+  .amount-record-operation-header,
+  .amount-record-operation-status {
+    display: inline-block;
+    line-height: 1.15;
+    letter-spacing: 1px;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  .amount-record-operation-actions {
+    align-items: center;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .amount-record-operation-actions :deep(.el-button) {
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    min-height: 26px;
+    padding: 3px;
+    margin: 0;
+  }
+
+  .amount-record-operation-actions :deep(.el-button > span) {
+    letter-spacing: 0;
+    writing-mode: horizontal-tb;
+  }
+
+  .amount-record-action-text {
+    display: none;
+  }
+
+  .amount-record-action-symbol {
+    display: inline;
+    font-size: 18px;
+    line-height: 1;
   }
 }
 </style>

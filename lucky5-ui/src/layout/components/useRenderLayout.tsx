@@ -79,7 +79,7 @@ export const useRenderLayout = () => {
           class={[
             'lucky-admin-sidebar-shell absolute top-[var(--top-tool-height)] left-0 h-[calc(100%-var(--top-tool-height))] layout-border__right',
             {
-              '!fixed z-3000': mobile.value,
+              'z-3000': mobile.value,
               'lucky-admin-sidebar-shell--open': mobile.value && !collapse.value,
               'lucky-admin-sidebar-shell--collapsed': collapse.value
             }

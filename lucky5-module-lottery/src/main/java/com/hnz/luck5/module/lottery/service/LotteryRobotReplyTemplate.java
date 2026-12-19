@@ -43,7 +43,7 @@ public class LotteryRobotReplyTemplate {
     }
 
     public String dailyClosingGreeting() {
-        return "祝各位老板生活愉快 好梦哦💤";
+        return "^^睡觉了！晚安";
     }
 
     public String balance(String memberName, List<CurrentOrder> currentOrders, BigDecimal balance) {

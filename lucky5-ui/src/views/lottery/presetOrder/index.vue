@@ -4,6 +4,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { computed, reactive, ref, watch } from 'vue'
 import { useLucky5Store } from '@/store/modules/lottery'
 import { legacyFooterHeaders } from '@/views/lottery/utils/legacyTable'
+import { formatPresetCreatedAt } from './time'
 
 const store = useLucky5Store()
 const visible = ref(false)
@@ -107,15 +108,34 @@ const submit = async () => {
         </article>
         <el-empty v-if="!pagedRows.length" description="暂无数据" :image-size="64" />
       </div>
-      <LegacyTable v-else :data="pagedRows" border class="preset-order-table" show-summary :summary-method="legacyFooterHeaders">
+      <LegacyTable
+        v-else
+        :data="pagedRows"
+        border
+        class="preset-order-table"
+        show-summary
+        :summary-method="legacyFooterHeaders"
+      >
         <el-table-column type="index" label="序号" width="60" :index="rowIndex" />
         <el-table-column prop="content" label="文本" min-width="300" />
-        <el-table-column prop="createdAt" label="创建时间" width="200" />
+        <el-table-column
+          prop="createdAt"
+          label="创建时间"
+          width="116"
+          class-name="preset-created-time-column"
+        >
+          <template #default="{ row }">
+            <span class="preset-created-time">{{ formatPresetCreatedAt(row.createdAt) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <div class="preset-row-actions">
               <el-tooltip content="编辑">
-                <el-button class="preset-action-button preset-action-button--edit" @click="openForm(row)">
+                <el-button
+                  class="preset-action-button preset-action-button--edit"
+                  @click="openForm(row)"
+                >
                   <Icon icon="fa:edit" :size="14" />
                 </el-button>
               </el-tooltip>
@@ -265,6 +285,16 @@ const submit = async () => {
   padding: 0 8px;
   color: #444;
   font-size: 15px;
+}
+
+.preset-order-table :deep(.preset-created-time-column) {
+  width: 116px;
+  min-width: 116px;
+}
+
+.preset-created-time {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .preset-row-actions {

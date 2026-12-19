@@ -146,12 +146,23 @@ onBeforeUnmount(stopAutoRefresh)
         <span>条目</span>
       </div>
       <LegacyTable :data="rows" row-key="period" border class="draw-history-table" empty-text="No data available in table" show-summary :summary-method="legacyFooterHeaders">
-        <el-table-column prop="period" label="期号" min-width="160" />
+        <el-table-column
+          prop="period"
+          label="期号"
+          min-width="160"
+          class-name="draw-history-content-column draw-history-period-column"
+        />
         <el-table-column prop="drawTime" label="开奖时间" min-width="200">
           <template #default="{ row }">{{ row.drawTime || row.settledAt }}</template>
         </el-table-column>
-        <el-table-column label="开奖号码" min-width="160">
-          <template #default="{ row }">{{ displayResult(row.result) }}</template>
+        <el-table-column
+          label="开奖号码"
+          min-width="160"
+          class-name="draw-history-content-column draw-history-result-column"
+        >
+          <template #default="{ row }">
+            <span class="draw-history-result">{{ displayResult(row.result) }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="状态" min-width="110">
           <template #default="{ row }">{{ row.status || '已开奖' }}</template>
@@ -339,6 +350,22 @@ onBeforeUnmount(stopAutoRefresh)
   .draw-history-pagination__buttons {
     position: static;
     transform: none;
+  }
+
+  .draw-history-table :deep(.draw-history-content-column) {
+    width: 1%;
+    min-width: min-content;
+    padding-right: 4px;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .draw-history-result {
+    display: inline-block;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 }
 </style>

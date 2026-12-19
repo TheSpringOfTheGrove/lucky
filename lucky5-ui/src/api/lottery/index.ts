@@ -117,6 +117,18 @@ export const createAmountRequestApi = (
 export const getAmountRecordsApi = () =>
   request.get<Record<string, any>[]>({ url: `${base}/amount-records` })
 
+export interface PendingAmountReviewNotice {
+  id: string
+  type: '上分' | '下分'
+  createdAt?: string
+}
+
+export const getPendingAmountReviewNoticesApi = () =>
+  request.get<PendingAmountReviewNotice[]>({
+    url: `${base}/amount-records/pending-notices`,
+    silentError: true
+  })
+
 export const getAmountRecordPageApi = (params: LotteryAmountRecordPageParams) =>
   request.get<{ items: Record<string, any>[]; total: number; summary: Record<string, number> }>({
     url: `${base}/amount-records/page`,

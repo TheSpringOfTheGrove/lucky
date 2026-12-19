@@ -118,7 +118,7 @@ test('completed member top-up keeps the original waiting reply before approval',
       commandType: 'DEPOSIT_REQUEST',
       reply: '@半城\n审批通过[加油4000.00]\n现在:4405.63'
     }),
-    '@半城\n请稍等'
+    '@半城\n请稍后'
   )
 })
 
@@ -140,6 +140,14 @@ test('pending transfer and admin transfer do not create duplicate waiting replie
       member: '半城',
       commandType: 'DEPOSIT_REQUEST',
       reply: '@半城\n请稍等'
+    }),
+    ''
+  )
+  assert.equal(
+    transferPendingReply({
+      member: '半城',
+      commandType: 'DEPOSIT_REQUEST',
+      reply: '@半城\n请稍后'
     }),
     ''
   )

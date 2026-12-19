@@ -182,4 +182,30 @@ const clear = async () => {
 .chima-record-footer__pager :deep(.el-button + .el-button) {
   margin-left: -1px;
 }
+
+@media (max-width: 767px) {
+  .chima-record-table {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chima-record-table :deep(table) {
+    width: max-content;
+    min-width: 100%;
+    table-layout: auto;
+  }
+
+  .chima-record-table :deep(th),
+  .chima-record-table :deep(td),
+  .chima-record-table :deep(.legacy-mobile-table__cell) {
+    width: 1%;
+    min-width: max-content;
+    padding-right: 6px;
+    padding-left: 6px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+}
 </style>

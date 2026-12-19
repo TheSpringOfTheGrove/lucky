@@ -64,7 +64,9 @@ function fixture(t, withVisualViewport = true) {
   const stream = Object.assign(new EventTarget(), {
     scrollTop: 0,
     scrollHeight: 2400,
-    clientHeight: 704
+    clientHeight: 704,
+    getBoundingClientRect: () => ({ top: 0, bottom: 704 }),
+    querySelectorAll: () => []
   })
   const chat = vue.shallowRef()
   const content = vue.shallowRef()

@@ -98,6 +98,10 @@ body.lucky-admin-theme .legacy-mobile-table--member-scroll {
     overflow-wrap: normal !important;
     word-break: normal !important;
   }
+  th,
+  td {
+    padding: 4px 3px;
+  }
   .legacy-mobile-table__cell,
   .member-identity,
   .member-name,
@@ -114,6 +118,20 @@ body.lucky-admin-theme .legacy-mobile-table--member-scroll {
     overflow-wrap: anywhere !important;
     word-break: break-all !important;
     vertical-align: top;
+  }
+  th.member-auto-proxy-column {
+    min-width: 24px !important;
+  }
+  .member-auto-proxy-header {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    width: 1em;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .member-auto-proxy-column .legacy-mobile-table__cell {
+    min-width: 1em;
   }
   .member-identity {
     flex-wrap: nowrap;
@@ -172,22 +190,11 @@ body.lucky-admin-theme .dashboard-breadcrumb {
   html:has(body.lucky-admin-theme.el-popup-parent--hidden) {
     overflow-y: hidden;
   }
-  html.lucky-admin-menu-open {
-    height: 100%;
-    overflow: hidden !important;
-    overscroll-behavior: none;
-  }
-  body.lucky-admin-theme.lucky-admin-menu-open {
-    position: fixed !important;
-    top: var(--lucky-admin-menu-scroll-offset, 0) !important;
-    right: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden !important;
-    overscroll-behavior: none;
-  }
   body.lucky-admin-theme {
+    .luck-layout {
+      height: auto !important;
+      min-height: 100dvh;
+    }
     height: auto;
     overflow-x: clip;
     overflow-y: visible;
@@ -248,8 +255,8 @@ body.lucky-admin-theme .dashboard-breadcrumb {
       bottom: 0 !important;
       width: 230px;
       height: auto !important;
-      max-height: calc(100dvh - 100px);
-      min-height: 0;
+      max-height: none;
+      min-height: calc(100dvh - 100px);
       overflow: hidden;
       z-index: 1000 !important;
       background: #222d32;
@@ -276,20 +283,20 @@ body.lucky-admin-theme .dashboard-breadcrumb {
     }
     .lucky-admin-sidebar-shell--open {
       transform: translateX(0);
-      overscroll-behavior: contain;
+      overscroll-behavior-y: auto;
       touch-action: pan-y;
       .lucky-admin-menu,
       .lucky-admin-menu > .el-scrollbar,
       .lucky-admin-menu > .el-scrollbar > .el-scrollbar__wrap {
-        overscroll-behavior-y: contain;
+        overscroll-behavior-y: auto;
       }
     }
     .lucky-admin-drawer-mask {
       left: 230px !important;
       background: transparent !important;
       opacity: 1 !important;
-      overscroll-behavior: none;
-      touch-action: none;
+      overscroll-behavior-y: auto;
+      touch-action: pan-y;
     }
     .lucky-admin-content-shell {
       position: relative !important;

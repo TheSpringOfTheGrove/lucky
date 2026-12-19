@@ -1,5 +1,5 @@
 <script lang="tsx">
-import { computed, defineComponent, onBeforeUnmount, onMounted, unref, watch } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, unref } from 'vue'
 import { useAppStore } from '@/store/modules/app'
 import { Backtop } from '@/components/Backtop'
 import { Setting } from '@/layout/components/Setting'
@@ -7,6 +7,7 @@ import { useRenderLayout } from './components/useRenderLayout'
 import { useDesign } from '@/hooks/web/useDesign'
 import { getLayoutRenderMode } from '@/utils/layout'
 import MarketBalanceAlarm from './components/MarketBalanceAlarm.vue'
+import AmountReviewNotifier from './components/AmountReviewNotifier.vue'
 
 const { getPrefixCls } = useDesign()
 
@@ -48,44 +49,11 @@ const renderLayout = () => {
 export default defineComponent({
   name: 'Layout',
   setup() {
-    let pageScrollLocked = false
-    let lockedScrollTop = 0
-
-    const lockPageScroll = () => {
-      if (pageScrollLocked) return
-      lockedScrollTop = window.scrollY || document.documentElement.scrollTop || 0
-      document.documentElement.classList.add('lucky-admin-menu-open')
-      document.body.classList.add('lucky-admin-menu-open')
-      document.body.style.setProperty(
-        '--lucky-admin-menu-scroll-offset',
-        `${-lockedScrollTop}px`
-      )
-      pageScrollLocked = true
-    }
-
-    const unlockPageScroll = () => {
-      if (!pageScrollLocked) return
-      const scrollTop = lockedScrollTop
-      document.documentElement.classList.remove('lucky-admin-menu-open')
-      document.body.classList.remove('lucky-admin-menu-open')
-      document.body.style.removeProperty('--lucky-admin-menu-scroll-offset')
-      pageScrollLocked = false
-      window.scrollTo({ top: scrollTop, left: 0, behavior: 'auto' })
-    }
-
-    const stopMenuScrollLock = watch(
-      () => mobile.value && !collapse.value,
-      (menuOpened) => (menuOpened ? lockPageScroll() : unlockPageScroll()),
-      { immediate: true, flush: 'sync' }
-    )
-
     onMounted(() => {
       document.body.classList.add('lucky-admin-theme')
     })
 
     onBeforeUnmount(() => {
-      stopMenuScrollLock()
-      unlockPageScroll()
       document.body.classList.remove('lucky-admin-theme')
     })
 
@@ -109,6 +77,8 @@ export default defineComponent({
         {renderLayout()}
 
         <MarketBalanceAlarm></MarketBalanceAlarm>
+
+        <AmountReviewNotifier></AmountReviewNotifier>
 
         <Backtop></Backtop>
 

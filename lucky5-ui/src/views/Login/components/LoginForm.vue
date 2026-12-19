@@ -71,6 +71,7 @@ import * as LoginApi from '@/api/login'
 import { LoginStateEnum, useFormValid, useLoginState } from './useLogin'
 import { resolveLoginTenant } from '../resolveTenant'
 import { unlockMarketBalanceAlarmAudio } from '@/utils/marketBalanceAlarmAudio'
+import { unlockAmountReviewAlertAudio } from '@/utils/amountReviewAlert'
 
 defineOptions({ name: 'LoginForm' })
 
@@ -111,6 +112,7 @@ const loginData = reactive({
 const getCode = async () => {
   // 必须在登录按钮或回车的原始用户手势内解锁，登录后的余额报警才能自动发声。
   void unlockMarketBalanceAlarmAudio()
+  void unlockAmountReviewAlertAudio()
   // 情况一，未开启：则直接登录
   if (loginData.captchaEnable === 'false') {
     await handleLogin({})

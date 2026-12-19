@@ -23,7 +23,8 @@ function fixture() {
     autoFollowMessages: { value: false }, credential: { value: { tenantId: 1, openId: 'member' } },
     session: { value: { messages: [{ id: 1, reply: '提交中' }], orders: [{ id: 'o1', processing: true }] } },
     getRoomBetRepliesApi: async () => [{ id: 1, orderId: 'o1', status: '已受理', reply: '标准回执\n点击退码', processing: false }],
-    nextTick: async () => {}, collectUnreadMessages() {}, loadSession: async () => {}, scheduleDrawStateRefresh() {}
+    nextTick: async () => {}, collectUnreadMessages() {}, loadSession: async () => {}, scheduleDrawStateRefresh() {},
+    captureChatScrollAnchor: () => undefined, restoreChatScrollAnchor() {}
   }
   const script = Object.entries(functions).map(([name, value]) => `${name} = ${value}`).join('\n')
   runInNewContext(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context)

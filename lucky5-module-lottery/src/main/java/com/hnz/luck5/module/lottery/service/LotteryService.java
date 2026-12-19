@@ -52,6 +52,8 @@ public interface LotteryService {
 
     List<Map<String, Object>> getAmountRecords();
 
+    List<Map<String, Object>> getPendingAmountReviewNotices();
+
     Map<String, Object> getAmountRecordPage(LotteryReqVO.AmountRecordPage reqVO);
 
     PageResult<Map<String, Object>> getOrders(LotteryReqVO.OrderPage reqVO);

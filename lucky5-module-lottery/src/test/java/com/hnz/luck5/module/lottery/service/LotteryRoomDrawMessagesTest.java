@@ -146,7 +146,7 @@ class LotteryRoomDrawMessagesTest {
         assertThat(greeting.getPeriod()).isEqualTo("20261110060");
         assertThat(greeting.getCommandType()).isEqualTo("DAILY_CLOSING_GREETING");
         assertThat(greeting.getExternalId()).isEqualTo("daily-closing-greeting:20261110060");
-        assertThat(greeting.getReply()).isEqualTo("祝各位老板生活愉快 好梦哦💤");
+        assertThat(greeting.getReply()).isEqualTo("^^睡觉了！晚安");
         assertThat(greeting.getCreateTime()).isEqualTo(drawTime.plusSeconds(1));
     }
 

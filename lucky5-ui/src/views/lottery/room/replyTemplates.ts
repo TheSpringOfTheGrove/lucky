@@ -72,11 +72,11 @@ export const transferPendingReply = (message: {
     message.adminTransfer ||
     message.messageType === 'AUTO_PROXY' ||
     !finalReply ||
-    finalReply.includes('请稍等')
+    /请稍(?:等|后)/.test(finalReply)
   ) {
     return ''
   }
-  return `@${message.member}\n请稍等`
+  return `@${message.member}\n请稍后`
 }
 
 export const roomReplyTemplates = {

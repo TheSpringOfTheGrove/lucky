@@ -1103,6 +1103,21 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
+    public List<Map<String, Object>> getPendingAmountReviewNotices() {
+        return amountRecordMapper.selectList(new LambdaQueryWrapper<AmountRecordDO>()
+                        .eq(AmountRecordDO::getUserId, SecurityFrameworkUtils.getLoginUserId())
+                        .eq(AmountRecordDO::getStatus, "待审核")
+                        .ne(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY)
+                        .orderByDesc(AmountRecordDO::getCreateTime)
+                        .orderByDesc(AmountRecordDO::getId)
+                        .last("LIMIT 100"))
+                .stream()
+                .map(item -> map("id", item.getId(), "type", item.getType(),
+                        "createdAt", item.getCreateTime()))
+                .toList();
+    }
+
+    @Override
     public Map<String, Object> getAmountRecordPage(LotteryReqVO.AmountRecordPage reqVO) {
         Long userId = SecurityFrameworkUtils.getLoginUserId();
         List<AmountRecordDO> summaryRecords = amountRecordMapper.selectList(amountRecordQuery(userId, reqVO));

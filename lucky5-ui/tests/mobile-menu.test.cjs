@@ -10,6 +10,10 @@ const source = readFileSync(
   'utf8'
 )
 const mobileStyles = readFileSync(resolve(__dirname, '../src/styles/admin-mobile.scss'), 'utf8')
+const layoutSource = readFileSync(
+  resolve(__dirname, '../src/layout/components/useRenderLayout.tsx'),
+  'utf8'
+)
 const script = source.match(/<script lang="tsx">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('Menu.tsx', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 let handler
@@ -89,5 +93,43 @@ test('opening the mobile menu pushes page content instead of tinting it', () => 
   assert.match(
     mobileStyles,
     /\.lucky-admin-drawer-mask\s*\{[^}]*left:\s*230px\s*!important;[^}]*background:\s*transparent\s*!important;/s
+  )
+})
+
+test('opening the mobile menu keeps the document vertically scrollable', () => {
+  assert.doesNotMatch(source, /lockPageScroll|unlockPageScroll|lucky-admin-menu-open/)
+  assert.doesNotMatch(mobileStyles, /html\.lucky-admin-menu-open/)
+  assert.doesNotMatch(mobileStyles, /body\.lucky-admin-theme\.lucky-admin-menu-open/)
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-drawer-mask\s*\{[^}]*overscroll-behavior-y:\s*auto;[^}]*touch-action:\s*pan-y;/s
+  )
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-menu\s*>\s*\.el-scrollbar\s*>\s*\.el-scrollbar__wrap\s*\{[^}]*overflow-y:\s*auto\s*!important;[^}]*touch-action:\s*pan-y;/s
+  )
+})
+
+test('the mobile menu scrolls with the page instead of leaving a fixed header gap', () => {
+  assert.match(layoutSource, /lucky-admin-sidebar-shell absolute/)
+  assert.doesNotMatch(layoutSource, /'!fixed z-3000': mobile\.value/)
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-sidebar-shell--open\s*\{[^}]*overscroll-behavior-y:\s*auto;/s
+  )
+  assert.doesNotMatch(
+    mobileStyles,
+    /\.lucky-admin-sidebar-shell--open\s*\{[^}]*overscroll-behavior(?:-y)?:\s*contain;/s
+  )
+})
+
+test('the mobile menu background extends to the document bottom', () => {
+  assert.match(
+    mobileStyles,
+    /\.luck-layout\s*\{[^}]*height:\s*auto\s*!important;[^}]*min-height:\s*100dvh;/s
+  )
+  assert.match(
+    mobileStyles,
+    /\.lucky-admin-sidebar-shell\s*\{[^}]*bottom:\s*0\s*!important;[^}]*max-height:\s*none;[^}]*min-height:\s*calc\(100dvh - 100px\);[^}]*background:\s*#222d32;/s
   )
 })

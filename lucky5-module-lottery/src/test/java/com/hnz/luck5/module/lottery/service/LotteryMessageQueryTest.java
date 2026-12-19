@@ -212,9 +212,10 @@ class LotteryMessageQueryTest {
                 .getBoundSql(params).getSql();
         String pageSql = configuration.getMappedStatement(MessageMapper.class.getName() + ".selectDisplayPage")
                 .getBoundSql(params).getSql();
-        assertThat(countSql).contains("m.tenant_id = ?", "m.user_id = ?", "row_kind.kind = 0",
-                "row_kind.kind = 1", "LOCATE(LOWER(?), LOWER(m.reply))");
-        assertThat(pageSql).contains("ORDER BY m.create_time DESC, m.id DESC, row_kind.kind ASC",
+        assertThat(countSql).contains("COALESCE(SUM", "m.tenant_id = ?", "m.user_id = ?",
+                "LOCATE(LOWER(?), LOWER(m.reply))")
+                .doesNotContain("row_kind", "UNION ALL");
+        assertThat(pageSql).contains("STRAIGHT_JOIN", "ORDER BY m.create_time DESC, m.id DESC, row_kind.kind ASC",
                 "LIMIT ? OFFSET ?");
     }
 

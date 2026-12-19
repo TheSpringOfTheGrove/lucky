@@ -31,6 +31,12 @@ export default defineComponent({
           .split(/\s+/)
           .includes(name)
       const rawColumnWidth = (definition?: Record<string, any> | null) => {
+        if (memberScroll) {
+          const mobileWidth = definition?.mobileWidth ?? definition?.['mobile-width']
+          if (mobileWidth !== undefined && mobileWidth !== null && mobileWidth !== '') {
+            return mobileWidth
+          }
+        }
         if (memberScroll && hasColumnClass(definition, STACKED_MOBILE_HEADER_CLASS)) {
           return STACKED_MOBILE_HEADER_WIDTH
         }
