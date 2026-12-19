@@ -229,6 +229,10 @@ public class LotteryRobotReplyTemplate {
                 + "\n【您目前】：" + number(balance);
     }
 
+    public String duplicateBetTooSoon(String memberName) {
+        return "@" + memberName + "\n相同号码间隔10秒再发";
+    }
+
     public String betRejected(String memberName, String content, String reason) {
         if ("指令错误".equals(reason)) {
             String original = content == null ? "" : content.strip();
