@@ -47,13 +47,32 @@ public class LotteryRobotReplyTemplate {
     }
 
     public String balance(String memberName, List<CurrentOrder> currentOrders, BigDecimal balance) {
-        String orders = currentOrders.isEmpty() ? "目前无房源" : currentOrders.stream()
-                .map(order -> "[挂牌时间]" + periodSuffix(order.period()) + "\n" + displayCommands(order.content())
-                        + "\n【状态】:" + (order.confirmed() ? "房源已录入成功✓✓" : "正在确认明细"))
-                .reduce((left, right) -> left + "\n\n" + right)
-                .orElse("目前无房源");
+        String orders = currentOrders.isEmpty() ? "目前无房源" : balanceOrders(currentOrders);
         return "@" + memberName + "\n【目前房源】：\n" + orders
-                + "\n\n【您目前】：\n" + number(balance);
+                + (currentOrders.isEmpty() ? "\n" : "\n\n")
+                + "【您目前】：\n" + number(balance);
+    }
+
+    private String balanceOrders(List<CurrentOrder> currentOrders) {
+        List<String> periods = new ArrayList<>();
+        String currentPeriod = null;
+        for (CurrentOrder order : currentOrders) {
+            if (!java.util.Objects.equals(currentPeriod, order.period())) {
+                currentPeriod = order.period();
+                periods.add("[挂牌时间]" + periodSuffix(order.period()));
+            }
+            // Replace the immutable string stored in the list after appending each command. This avoids exposing
+            // parser details to the room service while keeping one period header and one status per command.
+            int periodIndex = periods.size() - 1;
+            String status = order.confirmed() ? "房源已录入成功✓✓" : "正在确认明细";
+            String commandRows = bettingService.splitCommandsForDisplay(order.content()).stream()
+                    .map(command -> command + "\n【状态】:" + status)
+                    .reduce((left, right) -> left + "\n\n" + right)
+                    .orElse("");
+            String periodRows = periods.get(periodIndex);
+            periods.set(periodIndex, periodRows + (periodRows.contains("\n") ? "\n\n" : "\n") + commandRows);
+        }
+        return String.join("\n\n", periods);
     }
 
     public String profitLoss(String memberName, BigDecimal profitLoss) {

@@ -1051,8 +1051,9 @@ public class LotteryServiceImpl implements LotteryService {
         message.setMemberId(member.getId());
         message.setMember(member.getName());
         message.setPeriod("");
-        message.setContent(("上分".equals(reqVO.getType()) ? "上" : "下")
-                + robotReplyTemplate.number(reqVO.getAmount()));
+        // A backend balance operation is a completed administrative action, not a player request. Keep the
+        // immutable amount record and ledger for auditing, but expose only the robot receipt in room timelines.
+        message.setContent("");
         message.setStatus("已通过");
         message.setExternalId("admin-transfer:" + recordId);
         message.setError("");
@@ -3458,14 +3459,18 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private LambdaQueryWrapper<AmountRecordDO> roomAmountRecordQuery(MemberDO member) {
-        // Classify from the immutable record source, not the member's current type. Keep the audit and ledger.
+        // Classify from the immutable record source, not the member's current type. Administrative and automatic
+        // transfers already have a persisted robot message; returning their amount record as well makes legacy
+        // room clients synthesize a duplicate "上/下分金额" bubble. Audit lists and the balance ledger are unchanged.
         return new LambdaQueryWrapper<AmountRecordDO>().eq(AmountRecordDO::getUserId, member.getUserId())
                 .eq(AmountRecordDO::getMemberId, member.getId())
                 .and(query -> query.isNull(AmountRecordDO::getRecordSource)
-                        .or().ne(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY))
+                        .or().notIn(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY, "ADMIN"))
                 .and(query -> query.isNull(AmountRecordDO::getRemark)
                         .or(nested -> nested.notLike(AmountRecordDO::getRemark, "自动托虚拟积分不足")
-                                .notLike(AmountRecordDO::getRemark, "自动托上下分自动审核")))
+                                .notLike(AmountRecordDO::getRemark, "自动托上下分自动审核")
+                                .notLike(AmountRecordDO::getRemark, "后台即时操作")
+                                .notLike(AmountRecordDO::getRemark, "后台手动操作")))
                 .orderByDesc(AmountRecordDO::getCreateTime).last("LIMIT 20");
     }
 
@@ -3611,7 +3616,13 @@ public class LotteryServiceImpl implements LotteryService {
             playerReply = "";
         }
         result.put("own", own);
-        result.put("adminTransfer", StrUtil.startWith(item.getExternalId(), "admin-transfer:"));
+        boolean adminTransfer = StrUtil.startWith(item.getExternalId(), "admin-transfer:");
+        result.put("adminTransfer", adminTransfer);
+        if (adminTransfer) {
+            // Historical rows may still contain an artificial "上/下分金额" member command. Never expose it;
+            // the completed robot receipt is the only room message for an administrative balance operation.
+            result.put("content", "");
+        }
         Integer memberAvatar = StrUtil.isNotBlank(item.getMemberId()) ? avatarByMemberId.get(item.getMemberId())
                 : avatarByMemberName.get(item.getMember());
         result.put("memberAvatar", value(memberAvatar, 1));
