@@ -811,6 +811,23 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsMultilinePoolsWithSharedReverseSuffix() {
+        String command = "7799\n7999\n7779倒各0.1";
+        List<LotteryBettingService.ParsedBet> expected = new java.util.ArrayList<>(
+                service.parse("7799倒各0.1", odds));
+        expected.addAll(service.parse("7999倒各0.1", odds));
+        expected.addAll(service.parse("7779倒各0.1", odds));
+
+        List<LotteryBettingService.ParsedCommand> parsed = service.parseCommands(command, odds);
+        assertThat(parsed).extracting(LotteryBettingService.ParsedCommand::content)
+                .containsExactly("7799倒各0.1", "7999倒各0.1", "7779倒各0.1");
+        assertThat(parsed).flatExtracting(LotteryBettingService.ParsedCommand::items)
+                .hasSize(14).containsExactlyElementsOf(expected);
+        assertThat(service.splitCommandsForDisplay(command))
+                .containsExactly("7799倒各0.1", "7999倒各0.1", "7779倒各0.1");
+    }
+
+    @Test
     void supportsReferenceRoomInheritedFiltersAndInventoryPairing() {
         assertThat(service.parse("千01245679百01245679除对数除两数合1各1", odds)).hasSize(48);
         assertThat(service.parse("千13456789十03456789除两数合12除两兄弟各1", odds)).hasSize(39);

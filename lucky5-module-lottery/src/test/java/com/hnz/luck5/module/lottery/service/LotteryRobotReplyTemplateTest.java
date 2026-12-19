@@ -150,6 +150,8 @@ class LotteryRobotReplyTemplateTest {
         assertThat(template.marketBalanceNotEnough("露露"))
                 .isEqualTo("@露露\n余额不足")
                 .doesNotContain("盘口", "外盘");
+        assertThat(template.duplicateBetTooSoon("好心情"))
+                .isEqualTo("@好心情\n相同号码间隔10秒再发");
         assertThat(template.betRejected("露露", "大1各1", "当前玩法暂不可用"))
                 .isEqualTo("@露露\n下注失败\n当前玩法暂不可用")
                 .doesNotContain("盘口", "外盘");
