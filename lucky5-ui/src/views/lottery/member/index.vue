@@ -434,6 +434,7 @@ onBeforeUnmount(stopMemberRefresh)
         <el-input
           id="member-nickname-search"
           v-model="memberSearchInput"
+          class="member-search-input"
           clearable
           placeholder="输入昵称"
         />
@@ -523,7 +524,7 @@ onBeforeUnmount(stopMemberRefresh)
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="昵称" min-width="110">
+        <el-table-column label="昵称" width="50">
           <template #default="{ row }">
             <span class="member-name" :class="{ 'member-name--eating': row.eatEnabled }">{{
               row.name
@@ -974,8 +975,8 @@ onBeforeUnmount(stopMemberRefresh)
 .member-link-dialog__warning {
   margin: 0 0 24px;
   color: #f00;
-  font-size: 24px;
-  line-height: 32px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .member-link-dialog__member {
@@ -988,8 +989,9 @@ onBeforeUnmount(stopMemberRefresh)
 
 .member-link-dialog__member strong {
   color: #333;
-  font-size: 28px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 20px;
 }
 
 .member-link-dialog__member :deep(.el-button),
@@ -1000,6 +1002,12 @@ onBeforeUnmount(stopMemberRefresh)
   font-size: 20px;
   background: #3c8dbc;
   border-color: #367fa9;
+}
+
+.member-link-dialog__member :deep(.el-button) {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 14px;
 }
 
 .member-link-row {
@@ -1036,11 +1044,27 @@ onBeforeUnmount(stopMemberRefresh)
 }
 
 .member-link-row__content > img {
-  width: 260px;
-  height: 260px;
+  width: 180px;
+  height: 180px;
 }
 
 @media (width <= 560px) {
+  .member-search {
+    width: 100%;
+    flex: 0 0 100%;
+  }
+
+  :global(
+    body.lucky-admin-theme
+      .luck-layout
+      .lucky-toolbar__filters
+      > .el-input.member-search-input
+  ) {
+    width: 55% !important;
+    align-self: flex-start;
+    flex: none;
+  }
+
   .member-toolbar {
     flex-wrap: wrap;
   }
@@ -1073,27 +1097,41 @@ onBeforeUnmount(stopMemberRefresh)
     flex: 1;
   }
 
+  .member-link-dialog__warning {
+    margin-bottom: 14px;
+    padding-right: 24px;
+  }
+
+  .member-link-dialog__member {
+    min-height: 46px;
+  }
+
   .member-link-row {
-    grid-template-columns: 42px minmax(0, 1fr);
-    gap: 10px;
+    padding: 10px 4px 14px;
+    grid-template-columns: 36px minmax(0, 1fr) max-content;
+    gap: 6px;
   }
 
   .member-link-row__label,
   .member-link-row__content > span {
-    font-size: 15px;
+    font-size: 14px;
+  }
+
+  .member-link-row__content {
+    gap: 8px;
   }
 
   .member-link-row__content > img {
-    width: 180px;
-    height: 180px;
+    width: 110px;
+    height: 110px;
   }
 
   .member-link-row :deep(.el-button) {
-    grid-column: 2;
-    justify-self: start;
-    min-height: 34px;
-    padding: 6px 12px;
-    font-size: 14px;
+    grid-column: 3;
+    grid-row: 1;
+    min-height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
   }
 }
 

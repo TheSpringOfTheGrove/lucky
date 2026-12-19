@@ -63,10 +63,17 @@ export const transferPendingReply = (message: {
   commandType: string
   reply?: string
   adminTransfer?: boolean
+  messageType?: 'PLAYER' | 'AUTO_PROXY'
 }) => {
   const isTransferRequest = ['DEPOSIT_REQUEST', 'WITHDRAW_REQUEST'].includes(message.commandType)
   const finalReply = message.reply?.trim() || ''
-  if (!isTransferRequest || message.adminTransfer || !finalReply || finalReply.includes('请稍等')) {
+  if (
+    !isTransferRequest ||
+    message.adminTransfer ||
+    message.messageType === 'AUTO_PROXY' ||
+    !finalReply ||
+    finalReply.includes('请稍等')
+  ) {
     return ''
   }
   return `@${message.member}\n请稍等`
@@ -78,7 +85,7 @@ export const roomReplyTemplates = {
   },
 
   issueTransition(status: string) {
-    return status === 'OPEN' ? '^^★★★开始-答题★★★' : '^^★★★停止-上课★★★'
+    return status === 'OPEN' ? '^^★★★開始-答题★★★' : '^^★★★停止-上课★★★'
   },
 
   draw(period: string, numbers: string[]) {

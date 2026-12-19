@@ -1767,13 +1767,19 @@ public class LotteryServiceImpl implements LotteryService {
             String memberKey = UUID.nameUUIDFromBytes(memberId.getBytes(StandardCharsets.UTF_8))
                     .toString().replace("-", "");
             return approveAutoProxyTransfer(member, transfer, period, CHANNEL_WEB_GROUP,
-                    "auto-proxy-topup:" + memberKey + ":" + period, "自动托:" + member.getName());
+                    "auto-proxy-topup:" + memberKey + ":" + period, "自动托:" + member.getName(), true);
         });
     }
 
     private Map<String, Object> approveAutoProxyTransfer(MemberDO member, LotteryReqVO.Transfer transfer,
                                                           String period, String channel, String externalId,
                                                           String actor) {
+        return approveAutoProxyTransfer(member, transfer, period, channel, externalId, actor, false);
+    }
+
+    private Map<String, Object> approveAutoProxyTransfer(MemberDO member, LotteryReqVO.Transfer transfer,
+                                                          String period, String channel, String externalId,
+                                                          String actor, boolean administrativeTransfer) {
         requireTransferType(transfer.getType());
         if (StrUtil.isNotBlank(externalId)) {
             MessageDO existing = DataPermissionUtils.executeIgnore(() -> messageMapper.selectOne(
@@ -1809,15 +1815,19 @@ public class LotteryServiceImpl implements LotteryService {
         message.setMemberId(member.getId());
         message.setMember(member.getName());
         message.setPeriod(StrUtil.blankToDefault(period, ""));
-        message.setContent(("上分".equals(transfer.getType()) ? "上" : "下")
+        message.setContent(administrativeTransfer ? "" : ("上分".equals(transfer.getType()) ? "上" : "下")
                 + robotReplyTemplate.number(transfer.getAmount()));
         message.setStatus("已通过");
         message.setExternalId(externalId);
         message.setError("");
         message.setCommandType("上分".equals(transfer.getType()) ? "DEPOSIT_REQUEST" : "WITHDRAW_REQUEST");
         message.setMessageType(TYPE_AUTO_PROXY);
-        message.setReply(roomDisplayText(robotReplyTemplate.amountAudited(member.getName(), transfer.getType(),
-                transfer.getAmount(), "已通过", change.after())));
+        String reply = administrativeTransfer
+                ? robotReplyTemplate.adminTransfer(member.getName(), transfer.getType(), transfer.getAmount(),
+                        change.after())
+                : robotReplyTemplate.amountAudited(member.getName(), transfer.getType(), transfer.getAmount(),
+                        "已通过", change.after());
+        message.setReply(roomDisplayText(reply));
         message.setProcessedAt(LocalDateTime.now());
         message.setUserId(member.getUserId());
         messageMapper.insert(message);
@@ -3823,13 +3833,7 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private Map<String, Object> balanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
-        BigDecimal required = ZERO;
-        try {
-            required = money(bettingService.parse(reqVO.getContent(), getEffectiveOdds(member.getUserId())).stream()
-                    .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
-        } catch (ServiceException ignored) {
-            // The original rejection is still authoritative; this best-effort calculation only enriches the reply.
-        }
+        BigDecimal required = requestedBetAmount(member, reqVO);
         String reply = robotReplyTemplate.balanceNotEnough(member.getName(), reqVO.getContent(), required,
                 member.getBalance());
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
@@ -3840,8 +3844,21 @@ public class LotteryServiceImpl implements LotteryService {
                 "status", "失败");
     }
 
+    private BigDecimal requestedBetAmount(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
+        BigDecimal required = ZERO;
+        try {
+            required = money(bettingService.parse(reqVO.getContent(), getEffectiveOdds(member.getUserId())).stream()
+                    .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
+        } catch (ServiceException ignored) {
+            // The original rejection is still authoritative; this best-effort calculation only enriches the reply.
+        }
+        return required;
+    }
+
     private Map<String, Object> marketBalanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
-        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName());
+        BigDecimal required = requestedBetAmount(member, reqVO);
+        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName(), reqVO.getContent(), required,
+                member.getBalance());
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError("余额不足");

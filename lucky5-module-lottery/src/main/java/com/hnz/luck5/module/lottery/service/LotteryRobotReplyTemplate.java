@@ -236,8 +236,8 @@ public class LotteryRobotReplyTemplate {
                 + "\n【您目前】：" + number(balance);
     }
 
-    public String marketBalanceNotEnough(String memberName) {
-        return "@" + memberName + "\n余额不足";
+    public String marketBalanceNotEnough(String memberName, String content, BigDecimal required, BigDecimal balance) {
+        return balanceNotEnough(memberName, content, required, balance);
     }
 
     public String duplicateBetTooSoon(String memberName) {

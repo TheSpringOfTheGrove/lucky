@@ -11,7 +11,12 @@ const compiled = ts.transpileModule(source, {
 }).outputText
 const templateExports = {}
 runInNewContext(compiled, { exports: templateExports })
-const { roomAmountRecordPresentation, transferPendingReply } = templateExports
+const { roomAmountRecordPresentation, roomReplyTemplates, transferPendingReply } = templateExports
+
+test('open transition uses the requested traditional start wording', () => {
+  assert.equal(roomReplyTemplates.issueTransition('OPEN'), '^^★★★開始-答题★★★')
+  assert.equal(roomReplyTemplates.issueTransition('CLOSED'), '^^★★★停止-上课★★★')
+})
 
 test('rebate credit never creates a fake withdrawal request', () => {
   const result = roomAmountRecordPresentation({
@@ -117,14 +122,15 @@ test('completed member top-up keeps the original waiting reply before approval',
   )
 })
 
-test('automatic proxy top-up uses the same waiting reply as a real member', () => {
+test('automatic proxy top-up is an internal transfer without a fake waiting reply', () => {
   assert.equal(
     transferPendingReply({
       member: '测试01',
       commandType: 'DEPOSIT_REQUEST',
-      reply: '@测试01\n审批通过[加油10000.00]\n现在:10000.00'
+      reply: '@测试01\n审批通过[加油10000.00]\n现在:10000.00',
+      messageType: 'AUTO_PROXY'
     }),
-    '@测试01\n请稍等'
+    ''
   )
 })
 
