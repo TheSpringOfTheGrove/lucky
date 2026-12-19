@@ -1055,8 +1055,8 @@ public class LotteryServiceImpl implements LotteryService {
         message.setError("");
         message.setCommandType("上分".equals(reqVO.getType()) ? "DEPOSIT_REQUEST" : "WITHDRAW_REQUEST");
         message.setMessageType(isAutoProxy(member) ? TYPE_AUTO_PROXY : TYPE_PLAYER);
-        message.setReply(roomDisplayText(robotReplyTemplate.amountAudited(member.getName(), reqVO.getType(),
-                reqVO.getAmount(), "已通过", member.getBalance())));
+        message.setReply(roomDisplayText(robotReplyTemplate.adminTransfer(member.getName(), reqVO.getType(),
+                reqVO.getAmount(), member.getBalance())));
         message.setProcessedAt(LocalDateTime.now());
         message.setUserId(member.getUserId());
         messageMapper.insert(message);

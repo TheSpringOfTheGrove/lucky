@@ -50,10 +50,10 @@ public class LotteryRobotReplyTemplate {
         String orders = currentOrders.isEmpty() ? "目前无房源" : currentOrders.stream()
                 .map(order -> "[挂牌时间]" + periodSuffix(order.period()) + "\n" + displayCommands(order.content())
                         + "\n【状态】:" + (order.confirmed() ? "房源已录入成功✓✓" : "正在确认明细"))
-                .reduce((left, right) -> left + "\n\n" + right)
+                .reduce((left, right) -> left + "\n" + right)
                 .orElse("目前无房源");
         return "@" + memberName + "\n【目前房源】：\n" + orders
-                + "\n\n【您目前】：\n" + number(balance);
+                + "\n【您目前】：\n" + number(balance);
     }
 
     public String profitLoss(String memberName, BigDecimal profitLoss) {
@@ -147,6 +147,12 @@ public class LotteryRobotReplyTemplate {
 
     public String amountPending(String memberName) {
         return "@" + memberName + "\n请稍后";
+    }
+
+    public String adminTransfer(String memberName, String type, BigDecimal amount, BigDecimal balance) {
+        String action = "上分".equals(type) ? "加油" : "减油";
+        return "@" + memberName + "\n" + action + "：" + number(amount)
+                + "\n现在:" + balanceAmount(balance);
     }
 
     public String amountAudited(String memberName, String type, BigDecimal amount, String status,

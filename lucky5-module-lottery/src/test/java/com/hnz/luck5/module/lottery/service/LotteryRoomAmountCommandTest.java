@@ -71,12 +71,15 @@ class LotteryRoomAmountCommandTest {
             assertThat(message.getMemberId()).isEqualTo("M-1");
             assertThat(message.getExternalId()).startsWith("admin-transfer:");
         });
-        assertThat(saved.getAllValues().get(0).getReply()).contains("@广西一哥", "10000", "15000");
+        assertThat(saved.getAllValues().get(0).getReply())
+                .isEqualTo("@广西一哥\n加油：10000\n现在:15000.00");
         assertThat(saved.getAllValues().get(0).getCommandType()).isEqualTo("DEPOSIT_REQUEST");
-        assertThat(saved.getAllValues().get(1).getReply()).contains("@广西一哥", "10000", "5000");
+        assertThat(saved.getAllValues().get(1).getReply())
+                .isEqualTo("@广西一哥\n减油：10000\n现在:5000.00");
         assertThat(saved.getAllValues().get(1).getCommandType()).isEqualTo("WITHDRAW_REQUEST");
         assertThat(saved.getAllValues().get(2).getChannel()).isEqualTo("网页群");
         assertThat(saved.getAllValues().get(2).getMessageType()).isEqualTo("AUTO_PROXY");
-        assertThat(saved.getAllValues().get(2).getReply()).contains("@广西一哥", "10000", "15000");
+        assertThat(saved.getAllValues().get(2).getReply())
+                .isEqualTo("@广西一哥\n加油：10000\n现在:15000.00");
     }
 }
