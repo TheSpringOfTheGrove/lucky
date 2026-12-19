@@ -11,7 +11,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
 const templateExports = {}
 runInNewContext(compiled, { exports: templateExports })
-const { roomAmountRecordPresentation } = templateExports
+const { roomAmountRecordPresentation, transferPendingReply } = templateExports
 
 test('rebate credit never creates a fake withdrawal request', () => {
   const result = roomAmountRecordPresentation({
@@ -104,4 +104,46 @@ test('member top-up still keeps the member request and audit reply', () => {
   assert.equal(result.hidden, false)
   assert.equal(result.plainRobotReply, false)
   assert.equal(result.robotReply, '上分申请已通过')
+})
+
+test('completed member top-up keeps the original waiting reply before approval', () => {
+  assert.equal(
+    transferPendingReply({
+      member: '半城',
+      commandType: 'DEPOSIT_REQUEST',
+      reply: '@半城\n审批通过[加油4000.00]\n现在:4405.63'
+    }),
+    '@半城\n请稍等'
+  )
+})
+
+test('automatic proxy top-up uses the same waiting reply as a real member', () => {
+  assert.equal(
+    transferPendingReply({
+      member: '测试01',
+      commandType: 'DEPOSIT_REQUEST',
+      reply: '@测试01\n审批通过[加油10000.00]\n现在:10000.00'
+    }),
+    '@测试01\n请稍等'
+  )
+})
+
+test('pending transfer and admin transfer do not create duplicate waiting replies', () => {
+  assert.equal(
+    transferPendingReply({
+      member: '半城',
+      commandType: 'DEPOSIT_REQUEST',
+      reply: '@半城\n请稍等'
+    }),
+    ''
+  )
+  assert.equal(
+    transferPendingReply({
+      member: '半城',
+      commandType: 'DEPOSIT_REQUEST',
+      reply: '@半城\n审批通过[加油4000.00]\n现在:4405.63',
+      adminTransfer: true
+    }),
+    ''
+  )
 })

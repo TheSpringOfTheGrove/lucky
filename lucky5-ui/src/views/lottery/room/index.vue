@@ -18,7 +18,13 @@ import {
 } from '@/api/lottery/room'
 import ScratchCard from './components/ScratchCard.vue'
 import QuickPickDialog from './components/QuickPickDialog.vue'
-import { cancelFailureText, resolveDragonTiger, roomAmountRecordPresentation, roomReplyTemplates } from './replyTemplates'
+import {
+  cancelFailureText,
+  resolveDragonTiger,
+  roomAmountRecordPresentation,
+  roomReplyTemplates,
+  transferPendingReply
+} from './replyTemplates'
 import { lotteryPlayerAvatarSrc } from '../utils/playerAvatar'
 import { receiptAction as parseReceiptAction, receiptText } from '../utils/receipt'
 import CancelSuccessReceipt from '../messages/CancelSuccessReceipt.vue'
@@ -608,6 +614,20 @@ const chatMessages = computed<ChatItem[]>(() => {
         avatar: message.memberAvatar ?? session.value.member.avatar
       })
     }
+    const pendingTransferReply = transferPendingReply(message)
+    if (pendingTransferReply) {
+      messages.push({
+        id: `robot-pending-message-${message.id}`,
+        kind: 'robot',
+        type: 'text',
+        content: pendingTransferReply,
+        createdAt: dayjs(message.createdAt).add(1, 'millisecond').toISOString(),
+        sourceCreatedAt: message.createdAt,
+        serverMessageId: message.id,
+        serverMessagePart: 1,
+        displayTimeAt: message.createdAt
+      })
+    }
     const waitingForFinalResult = message.commandType === 'BET' && !message.reply
     const silentCancelCommand = message.commandType === 'CANCEL' && !message.reply
     const receiptAction =
@@ -625,7 +645,9 @@ const chatMessages = computed<ChatItem[]>(() => {
           ? 3
           : ['SETTLEMENT', 'CANCEL_SUCCESS'].includes(message.commandType)
             ? 2
-            : 1
+            : pendingTransferReply
+              ? 2
+              : 1
       messages.push({
         id: `robot-message-${message.id}`,
         kind: 'robot',
@@ -640,7 +662,7 @@ const chatMessages = computed<ChatItem[]>(() => {
         createdAt: dayjs(message.createdAt).add(robotReplyDelay, 'millisecond').toISOString(),
         sourceCreatedAt: message.createdAt,
         serverMessageId: message.id,
-        serverMessagePart: 1,
+        serverMessagePart: pendingTransferReply ? 2 : 1,
         // 机器人回复可能在外盘确认或审核后被更新；气泡时间以最后一次回复修改为准，
         // 但排序仍保持原始消息时间，避免更新后的旧回复打乱聊天时序。
         displayTimeAt: message.replyUpdatedAt || message.createdAt,
