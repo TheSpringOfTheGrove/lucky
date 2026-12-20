@@ -1,6 +1,6 @@
 import type { AmountReviewNoticeType } from './amountReviewNotices'
-import topUpAudioUrl from '@/assets/audio/lottery/shangfen.mp3'
-import withdrawAudioUrl from '@/assets/audio/lottery/xiafen.mp3'
+import topUpAudioUrl from '@/assets/audio/lottery/shang.wav'
+import withdrawAudioUrl from '@/assets/audio/lottery/xian.wav'
 
 type AmountAlertWindow = typeof window & {
   webkitAudioContext?: typeof AudioContext

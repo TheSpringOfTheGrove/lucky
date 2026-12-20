@@ -55,6 +55,8 @@ test('notifier polls globally, vibrates and retries audio after browser interact
   assert.doesNotMatch(componentSource, /notices\.forEach\(\(notice\) => seenIds\.add\(notice\.id\)\)/)
   assert.match(componentSource, /点击开启审核提示音/)
   assert.match(loginSource, /void unlockAmountReviewAlertAudio\(\)/)
+  assert.match(audioSource, /lottery\/shang\.wav/)
+  assert.match(audioSource, /lottery\/xian\.wav/)
   assert.match(audioSource, /type === '上分' \? topUpAudioUrl : withdrawAudioUrl/)
   assert.match(audioSource, /decodeAudioData\(await response\.arrayBuffer\(\)\)/)
   assert.match(audioSource, /source\.start\(\)/)
