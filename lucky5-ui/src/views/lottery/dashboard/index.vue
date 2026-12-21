@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import type { IntegrationKey } from '@/api/lottery'
 import { useLucky5Store, type SwitchKey } from '@/store/modules/lottery'
@@ -39,6 +40,22 @@ const saveIntegration = async () => {
   if (saved) integrationDialogVisible.value = false
 }
 
+const syncMarketNotice =
+  '网盘卡顿正常掉单，如果网盘卡死情况下可能有机器人按照网盘不按情况，自行决定是否开启，此模式只在网盘卡时候使用，网盘正常时不要使用'
+
+const changeSwitch = (key: SwitchKey, value: boolean) => {
+  void store.setSwitch(key, value)
+  if (key === 'syncEnable') {
+    void ElMessageBox.alert(syncMarketNotice, '', {
+      confirmButtonText: '关闭',
+      showClose: false,
+      closeOnClickModal: false,
+      closeOnPressEscape: false,
+      customClass: 'sync-market-notice'
+    })
+  }
+}
+
 onMounted(() => {
   void store.refreshMembers()
   dashboardRefreshTimer = window.setInterval(() => void store.refreshMembers(), 5_000)
@@ -52,7 +69,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="lucky-page lucky-dashboard-page">
     <h1 class="lucky-page__heading">Dashboard <small>Version 2.0</small></h1>
-    <div class="dashboard-breadcrumb"><Icon icon="fa:dashboard" :size="12" /> Home <span>&gt;</span> Dashboard</div>
+    <div class="dashboard-breadcrumb"
+      ><Icon icon="fa:dashboard" :size="12" /> Home <span>&gt;</span> Dashboard</div
+    >
     <div class="dashboard-top-grid">
       <button
         type="button"
@@ -112,7 +131,7 @@ onBeforeUnmount(() => {
           >
             <el-checkbox
               :model-value="item.value"
-              @change="(value: boolean) => store.setSwitch(item.key as SwitchKey, value)"
+              @change="(value: boolean) => changeSwitch(item.key as SwitchKey, value)"
             />
             <span>{{ item.label }}</span>
           </label>
@@ -135,7 +154,10 @@ onBeforeUnmount(() => {
             <div>微信</div>
           </template>
           <template v-else>
-            <div>{{ integration.name }}{{ integration.key === 'fish' ? '昵称' : '账号' }}: {{ integration.account || '未绑定' }}</div>
+            <div
+              >{{ integration.name }}{{ integration.key === 'fish' ? '昵称' : '账号' }}:
+              {{ integration.account || '未绑定' }}</div
+            >
             <div>{{ integration.name }}群: {{ integration.group || '未绑定' }}</div>
             <div>状态: {{ integration.status || '未登录' }}</div>
           </template>
@@ -460,5 +482,43 @@ onBeforeUnmount(() => {
   .dashboard-service-card__icon {
     width: 78px;
   }
+}
+
+:global(.sync-market-notice.el-message-box) {
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  padding: 14px 20px 10px;
+  border-radius: 14px;
+}
+
+:global(.sync-market-notice .el-message-box__header) {
+  display: none;
+}
+
+:global(.sync-market-notice .el-message-box__content) {
+  padding: 0;
+}
+
+:global(.sync-market-notice .el-message-box__message) {
+  font-size: 16px;
+  line-height: 24px;
+  text-align: left;
+}
+
+:global(.sync-market-notice .el-message-box__btns) {
+  justify-content: flex-end;
+  padding: 8px 0 0;
+}
+
+:global(.sync-market-notice .el-message-box__btns .el-button) {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0 !important;
+  color: var(--el-color-primary) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 16px;
+  line-height: 22px;
 }
 </style>

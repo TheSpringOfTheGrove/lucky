@@ -208,6 +208,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryBatchInsertService batchInsertService;
     @Resource private LotteryMarketOrderStateService marketOrderStateService;
     @Resource private LotteryMemberDeletionGuard memberDeletionGuard;
+    @Resource private LotteryPlayerLinkDomainPool playerLinkDomainPool;
     @Resource private PlatformTransactionManager transactionManager;
     @Resource private Wa55MarketOrderClient marketOrderClient;
     @Resource private SecurityFrameworkService securityFrameworkService;
@@ -3871,9 +3872,8 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private Map<String, Object> marketBalanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
-        BigDecimal required = requestedBetAmount(member, reqVO);
-        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName(), reqVO.getContent(), required,
-                member.getBalance());
+        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName(), reqVO.getPeriod(),
+                reqVO.getContent(), member.getBalance());
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError("余额不足");
@@ -4591,15 +4591,18 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private Map<String, String> linkPayload(MemberDO member, String origin) {
-        String base = StrUtil.removeSuffix(StrUtil.blankToDefault(origin, "http://localhost:8080"), "/");
+        LotteryPlayerLinkDomainPool.SelectedBases bases = playerLinkDomainPool.select(origin);
         String tenantId = String.valueOf(TenantContextHolder.getRequiredTenantId());
         // All current player entrances are group rooms. Do not let an old configuration revive private links.
-        String groupUrl = base + "/g/" + member.getOpenId() + "?tenantId=" + tenantId;
-        String shortUrl = base + "/k/" + member.getShortLinkCode();
+        String roomPath = "/g/" + member.getOpenId() + "?tenantId=" + tenantId;
+        String groupUrl = bases.originalBase() + roomPath;
+        String shortUrl = bases.shortBase() + "/k/" + member.getShortLinkCode();
+        String link5Url = bases.link5Base() + roomPath;
         Map<String, String> result = new LinkedHashMap<>();
         result.put("roomUrl", groupUrl);
         result.put("longUrl", groupUrl);
         result.put("shortUrl", shortUrl);
+        result.put("link5Url", link5Url);
         result.put("qrText", groupUrl);
         result.put("groupUrl", groupUrl);
         result.put("privateUrl", "");

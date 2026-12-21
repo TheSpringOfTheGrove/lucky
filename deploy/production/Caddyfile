@@ -11,6 +11,23 @@
     }
 }
 
+82253450.zh-r-iyouxi.com, 82253452.zh-r-iyouxi.com, zh-r-iyouxi.com, 82253451.zh-r-iyouxi.com {
+    encode zstd gzip
+
+    @admin_api path /admin-api/*
+    respond @admin_api 404
+
+    reverse_proxy frontend:80
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+}
+
 origin.lucky5.internal {
     tls internal
     @new_edge remote_ip 119.29.205.24

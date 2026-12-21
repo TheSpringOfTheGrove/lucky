@@ -236,8 +236,13 @@ public class LotteryRobotReplyTemplate {
                 + "\n【您目前】：" + number(balance);
     }
 
-    public String marketBalanceNotEnough(String memberName, String content, BigDecimal required, BigDecimal balance) {
-        return balanceNotEnough(memberName, content, required, balance);
+    public String marketBalanceNotEnough(String memberName, String period, String content, BigDecimal balance) {
+        return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period)
+                + "\n" + displayCommands(content)
+                + "\n【交课本失败】"
+                + "\n————————————"
+                + "\n【面积】：" + receiptMoney(balance)
+                + "\n网pan网站出错，稍后重试，请跟网pan反馈";
     }
 
     public String duplicateBetTooSoon(String memberName) {

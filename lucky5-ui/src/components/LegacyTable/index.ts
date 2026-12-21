@@ -209,10 +209,9 @@ export default defineComponent({
                 : null,
               h('thead', [header()]),
               h('tbody', body),
-              !memberScroll &&
-              (attrs['show-summary'] === '' ||
-                attrs['show-summary'] === true ||
-                attrs.showSummary === true)
+              attrs['show-summary'] === '' ||
+              attrs['show-summary'] === true ||
+              attrs.showSummary === true
                 ? h('tfoot', [header()])
                 : null
             ]

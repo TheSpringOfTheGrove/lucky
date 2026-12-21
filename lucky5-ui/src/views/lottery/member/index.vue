@@ -80,6 +80,7 @@ const linkEntries = computed(() => {
     linkData.value.groupUrl || linkData.value.roomUrl || linkData.value.longUrl || ''
   )
   const link3 = String(linkData.value.shortUrl || groupUrl)
+  const link5 = String(linkData.value.link5Url || groupUrl)
   const toBrowserOnlyLink = (value: string) => {
     try {
       const parsed = new URL(value)
@@ -94,7 +95,7 @@ const linkEntries = computed(() => {
   const entries = [
     { key: 'original', label: '原始', url: groupUrl, withQr: true },
     { key: 'link3', label: '链接3', url: link3, withQr: true },
-    { key: 'link5', label: '链接5', url: toBrowserOnlyLink(groupUrl), withQr: false }
+    { key: 'link5', label: '链接5', url: toBrowserOnlyLink(link5), withQr: false }
   ]
   return entries.filter((item) => item.url)
 })

@@ -10,6 +10,6 @@ const prefixCls = getPrefixCls('footer')
 
 <template>
   <footer :class="[prefixCls, 'lucky-admin-footer']">
-    <strong>Copyright © 2014-2025 .</strong> All rights reserved.
+    <strong>Copyright © 2014-2026 .</strong> All rights reserved.
   </footer>
 </template>
