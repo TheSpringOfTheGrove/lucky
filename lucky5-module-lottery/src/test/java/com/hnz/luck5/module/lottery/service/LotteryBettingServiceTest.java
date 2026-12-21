@@ -1509,6 +1509,57 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void infersFourFixedFromUnscopedFourNumberSumFilter() {
+        String command = "四数合097542两数合1245取两兄弟除双双重除全单除全双"
+                + "除四兄弟除全大除全小除四重除三重各0.6";
+
+        assertThat(service.parse(command, odds)).hasSize(3_408)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.6");
+                });
+    }
+
+    @Test
+    void supportsUnscopedFourNumberSumWithOnlyExclusionFilters() {
+        String command = "四数合097542两数合1245除双双重除全单除全双除四兄弟"
+                + "除全大除全小除三重除四重各1";
+
+        assertThat(service.parse(command, odds)).hasSize(4_200)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("1");
+                });
+    }
+
+    @Test
+    void supportsDigitBeforePositionExclusionAlias() {
+        String command = "四定两数合24680三数合5678千百十个合1234567890"
+                + "除1头取两兄弟取值7值30除对数27各0.3";
+
+        assertThat(service.parse(command, odds)).hasSize(4_690)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.3");
+                    assertThat(item.selection()).doesNotStartWith("1");
+                });
+    }
+
+    @Test
+    void supportsDigitBeforePositionExclusionWithCompoundRepeatAndAttributeFilters() {
+        String command = "四定两数合1245三数合5678千百十个合1234567890"
+                + "除1头取两兄弟取值7值30除两双重除三重除四兄弟"
+                + "除全单除全双除全小除全大各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(4_587)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                    assertThat(item.selection()).doesNotStartWith("1");
+                });
+    }
+
+    @Test
     void matchesReferenceFourNumberSumsAndGroupedPositionExclusions() {
         String fourNumberSum = "千123408976百0243567891十0324568971个0245376981两数合132"
                 + "百个合127364905三数合1357四数合207358164取值7值28含147852"
