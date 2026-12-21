@@ -2010,14 +2010,18 @@ public class LotteryBettingService {
     private int detectFixedCount(String expression) {
         Integer explicit = explicitFixedCount(expression);
         if (explicit != null) return explicit;
-        int size = extractPositionGroups(expression).size();
-        if (size >= 1 && size <= 4) return size;
-        Set<Integer> positions = new HashSet<>();
+
+        // Keep count detection aligned with expandPositionExpression: only the leading position pools
+        // form the implicit base, while position-sum filters add every position they reference. Scanning
+        // the complete expression as a position pool can cross a filter boundary and misread text such
+        // as "千百合012356789千百十个合..." as the pool "012356789千", incorrectly producing 一定位.
+        String base = expression.split("。")[0].split("(?:除|含|取|上奖)")[0];
+        Set<Integer> positions = new LinkedHashSet<>(extractPositionGroups(base).keySet());
         Matcher sums = Pattern.compile("((?:头|千|百|十|尾|个){1,4})合").matcher(expression);
         while (sums.find()) {
             positions.addAll(positionIndexes(sums.group(1)));
         }
-        if (!positions.isEmpty()) return positions.size();
+        if (!positions.isEmpty() && positions.size() <= 4) return positions.size();
         throw exception(BET_CONTENT_INVALID);
     }
 
