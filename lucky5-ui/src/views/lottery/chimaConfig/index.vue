@@ -45,7 +45,7 @@ watch(
         type="info"
         :closable="false"
         show-icon
-        class="mb-16px"
+        class="chima-config-alert mb-16px"
       />
       <el-form :model="form" class="lucky-original-form chima-config-form" label-width="150px">
         <el-form-item label="四字现"
@@ -111,5 +111,11 @@ watch(
 
 .chima-config-form__action :deep(.el-form-item__content) {
   justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .chima-config-alert {
+    display: none;
+  }
 }
 </style>

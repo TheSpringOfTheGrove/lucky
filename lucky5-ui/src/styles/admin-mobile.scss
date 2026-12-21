@@ -983,6 +983,28 @@ body.lucky-admin-theme .dashboard-breadcrumb {
         padding: 25px 20px 15px;
       }
     }
+    .el-dialog.member-clear-data-dialog {
+      .el-dialog__header {
+        min-height: 54px;
+        padding: 15px 20px;
+      }
+      .el-dialog__title {
+        font-size: 18px;
+      }
+      .el-dialog__body {
+        padding: 24px 20px 22px;
+      }
+      .member-clear-data-dialog__warning {
+        margin-bottom: 18px;
+        font-size: 14px;
+      }
+      .el-dialog__footer {
+        padding: 15px 20px 20px;
+      }
+      .el-dialog__footer .el-button {
+        min-width: 72px;
+      }
+    }
     .el-dialog.owner-account-dialog .owner-account-pagination {
       float: none;
       width: 100%;

@@ -955,6 +955,82 @@ body.lucky-admin-theme .member-clear-dialog .member-clear-dialog__confirm {
   border-color: #d73925 !important;
 }
 
+/* 顶部“清理数据”使用旧版会员页的带说明确认框。 */
+body.lucky-admin-theme .el-dialog.member-clear-data-dialog .el-dialog__header {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  margin: 0;
+  padding: 18px 24px;
+  border-bottom: 1px solid #f4f4f4;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .el-dialog__title {
+  color: #333;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .el-dialog__headerbtn {
+  top: 15px;
+  right: 18px;
+}
+
+body.lucky-admin-theme .el-dialog.member-clear-data-dialog .el-dialog__body {
+  padding: 30px 30px 26px;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog__warning {
+  margin: 0 0 22px;
+  color: #a94442;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog__label {
+  display: block;
+  margin-bottom: 8px;
+  color: #333;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .el-input__wrapper {
+  min-height: 42px;
+  border-radius: 0;
+}
+
+body.lucky-admin-theme .el-dialog.member-clear-data-dialog .el-dialog__footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 15px 30px 22px;
+  border-top: 1px solid #f4f4f4;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .el-dialog__footer .el-button {
+  min-width: 76px;
+  min-height: 40px;
+  margin: 0;
+  border-radius: 3px;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .member-clear-dialog__cancel {
+  color: #444 !important;
+  background: #f4f4f4 !important;
+  border-color: #ddd !important;
+  -webkit-text-fill-color: #444;
+}
+
+body.lucky-admin-theme .member-clear-data-dialog .member-clear-dialog__confirm {
+  color: #fff !important;
+  background: #00c0ef !important;
+  border-color: #00acd6 !important;
+  -webkit-text-fill-color: #fff;
+}
+
 /* The password action in the reference header is a small, self-contained
  * modal: only old password and new password, no profile settings. */
 body.lucky-admin-theme .el-dialog.lucky-change-password-dialog {

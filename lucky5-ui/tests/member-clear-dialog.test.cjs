@@ -12,27 +12,32 @@ const mobileStyles = readFileSync(resolve(__dirname, '../src/styles/admin-mobile
 const lotteryApi = readFileSync(resolve(__dirname, '../src/api/lottery/index.ts'), 'utf8')
 const lotteryStore = readFileSync(resolve(__dirname, '../src/store/modules/lottery.ts'), 'utf8')
 
-test('member cleanup uses the password confirmation dialog from the reference page', () => {
-  assert.match(memberPage, /class="lucky-dialog member-clear-dialog"/)
-  assert.match(memberPage, /:show-close="false"/)
-  assert.match(memberPage, /placeholder="请输入密码"/)
+test('member cleanup uses the titled warning dialog from the reference page', () => {
+  assert.match(memberPage, /'member-clear-data-dialog'/)
+  assert.match(memberPage, /\? '清理数据' : ''/)
+  assert.match(
+    memberPage,
+    /清理历史流水会一并删除往期未结算的普通订单，会员积分不变。/
+  )
+  assert.match(memberPage, />密码<\/label/)
+  assert.match(memberPage, /\? 'Password' : '请输入密码'/)
   assert.match(memberPage, /class="member-clear-dialog__cancel"[\s\S]*?>取消<\/el-button\s*>/)
   assert.match(memberPage, /class="member-clear-dialog__confirm"[\s\S]*?>确认<\/el-button\s*>/)
   assert.match(
     desktopStyles,
-    /member-clear-dialog \.el-dialog__footer\s*\{[^}]*flex-direction:\s*column;[^}]*gap:\s*10px;/s
+    /member-clear-data-dialog \.el-dialog__footer\s*\{[^}]*justify-content:\s*space-between;/s
   )
   assert.match(
     desktopStyles,
-    /member-clear-dialog \.member-clear-dialog__cancel\s*\{[^}]*background:\s*#00c0ef\s*!important;/s
+    /member-clear-data-dialog \.member-clear-dialog__cancel\s*\{[^}]*background:\s*#f4f4f4\s*!important;/s
   )
   assert.match(
     desktopStyles,
-    /member-clear-dialog \.member-clear-dialog__confirm\s*\{[^}]*background:\s*#dd4b39\s*!important;/s
+    /member-clear-data-dialog \.member-clear-dialog__confirm\s*\{[^}]*background:\s*#00c0ef\s*!important;/s
   )
   assert.match(
     mobileStyles,
-    /\.el-dialog\.member-clear-dialog\s*\{[\s\S]*?\.el-dialog__body\s*\{[^}]*padding:\s*30px;/
+    /\.el-dialog\.member-clear-data-dialog\s*\{[\s\S]*?\.el-dialog__body\s*\{[^}]*padding:\s*24px 20px 22px;/
   )
 })
 

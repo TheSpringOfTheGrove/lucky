@@ -695,17 +695,36 @@ onBeforeUnmount(stopMemberRefresh)
 
     <el-dialog
       v-model="clearAllVisible"
-      width="440px"
-      class="lucky-dialog member-clear-dialog"
-      :show-close="false"
+      :width="protectedMemberAction?.type === 'clearAll' ? '520px' : '440px'"
+      :class="[
+        'lucky-dialog',
+        protectedMemberAction?.type === 'clearAll'
+          ? 'member-clear-data-dialog'
+          : 'member-clear-dialog'
+      ]"
+      :title="protectedMemberAction?.type === 'clearAll' ? '清理数据' : ''"
+      :show-close="protectedMemberAction?.type === 'clearAll'"
       :close-on-click-modal="false"
       @closed="resetProtectedMemberAction"
     >
+      <p
+        v-if="protectedMemberAction?.type === 'clearAll'"
+        class="member-clear-data-dialog__warning"
+      >
+        清理历史流水会一并删除往期未结算的普通订单，会员积分不变。
+      </p>
+      <label
+        v-if="protectedMemberAction?.type === 'clearAll'"
+        class="member-clear-data-dialog__label"
+        for="member-clear-password"
+        >密码</label
+      >
       <el-input
+        id="member-clear-password"
         v-model="clearPassword"
         type="password"
         autocomplete="current-password"
-        placeholder="请输入密码"
+        :placeholder="protectedMemberAction?.type === 'clearAll' ? 'Password' : '请输入密码'"
         aria-label="请输入密码"
         @keyup.enter="submitProtectedMemberAction"
       />
