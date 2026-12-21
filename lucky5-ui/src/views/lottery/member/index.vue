@@ -414,11 +414,12 @@ onBeforeUnmount(stopMemberRefresh)
               ><Icon icon="fa:user-plus" :size="14"
             /></el-button>
           </el-tooltip>
-          <el-tooltip content="清理数据">
-            <el-button class="member-toolbar__delete" @click="openProtectedMemberAction('clearAll')"
-              ><Icon icon="fa:trash" :size="14"
-            /></el-button>
-          </el-tooltip>
+          <el-button
+            class="member-toolbar__delete"
+            aria-label="清理数据"
+            @click="openProtectedMemberAction('clearAll')"
+            ><Icon icon="fa:trash" :size="14"
+          /></el-button>
           <el-button class="member-toolbar__delete" @click="clearAllFingerprints">抹除标识</el-button>
         </div>
         <div class="member-summary">
