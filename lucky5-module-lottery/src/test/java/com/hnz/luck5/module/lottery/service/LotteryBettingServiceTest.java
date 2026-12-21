@@ -1509,6 +1509,15 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void infersFourFixedFromPositionSumFiltersWithoutExplicitPlayToken() {
+        String command = "除千0含124578两数合579三数合56789除三重除四兄弟除两双重"
+                + "千百合012356789千百十个合912345678取两兄弟取值5值30各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(4_471)
+                .allSatisfy(item -> assertThat(item.play()).isEqualTo("四定位"));
+    }
+
+    @Test
     void matchesReferenceFourNumberSumsAndGroupedPositionExclusions() {
         String fourNumberSum = "千123408976百0243567891十0324568971个0245376981两数合132"
                 + "百个合127364905三数合1357四数合207358164取值7值28含147852"
