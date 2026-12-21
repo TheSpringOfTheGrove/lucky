@@ -1214,13 +1214,29 @@ public class LotteryBettingService {
     }
 
     private List<String> expandPositionExpression(String expression, int count) {
+        Matcher leadingMode = Pattern.compile("^(?:全倒|倒)?[一二三四]定").matcher(expression);
+        if (leadingMode.find()) {
+            String afterMode = expression.substring(leadingMode.end());
+            boolean hasLeadingPositionPool = Pattern.compile(
+                    "^(?:(?:头|千|百|十|尾|个)+[0-9]+|[0-9]+(?:头|千|百|十|尾|个)+)")
+                    .matcher(afterMode).find();
+            if (!hasLeadingPositionPool) {
+                // An explicit play token followed immediately by filters starts from the complete
+                // fixed-position space. Do not scan later filter text as a base position pool: in
+                // "四定...三数合5678千百十个合...", the old loose scan mistook
+                // "5678千" across the filter boundary for a 千位 pool and dropped valid bets.
+                return fullFixedSpace(count);
+            }
+        }
         String base = expression.split("。")[0].split("(?:除|含|取|上奖)")[0];
         Map<Integer, Set<Character>> groups = extractPositionGroups(base);
         if (groups.isEmpty() && explicitFixedCount(expression) != null) {
             return fullFixedSpace(count);
         }
         if (groups.isEmpty() && expression.contains("合")) {
-            return completeSumSpace(expression);
+            boolean hasPositionSum = Pattern.compile("(?:头|千|百|十|尾|个){1,4}合")
+                    .matcher(expression).find();
+            return hasPositionSum ? completeSumSpace(expression) : fullFixedSpace(count);
         }
         if (groups.isEmpty()) throw exception(BET_CONTENT_INVALID);
         if (groups.size() >= count) {
@@ -2023,6 +2039,10 @@ public class LotteryBettingService {
         Integer explicit = explicitFixedCount(expression);
         if (explicit != null) return explicit;
 
+        // “四数合” evaluates the sum across all four lottery positions. When it is the leading
+        // unscoped condition, it therefore supplies the otherwise omitted 四定位 base space.
+        if (Pattern.compile("^四数合[0-9]+").matcher(expression).find()) return 4;
+
         // Keep count detection aligned with expandPositionExpression: only the leading position pools
         // form the implicit base, while position-sum filters add every position they reference. Scanning
         // the complete expression as a position pool can cross a filter boundary and misread text such
@@ -2195,6 +2215,7 @@ public class LotteryBettingService {
     private String normalizeLegacyGrammar(String value) {
         String normalized = normalizeHyphenatedOppositePairs(value)
                 .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
+                .replaceAll("(取|除)([0-9]+)(头|千|百|十|尾|个|五)", "$1$3$2")
                 .replaceAll("除双(?![大小单双重])", "除双重")
                 .replaceAll("排(?!除)(?=\\d)", "排除")
                 .replace("除取", "取");
