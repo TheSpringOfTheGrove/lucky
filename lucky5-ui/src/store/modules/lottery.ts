@@ -243,7 +243,7 @@ const useLucky5StoreBase = defineStore('lucky5', {
       try {
         const response = await action()
         await this.initialize(true)
-        ElMessage.success(successMessage)
+        if (successMessage) ElMessage.success(successMessage)
         return response
       } catch (error: any) {
         // 业务异常已经由 Axios 统一展示，避免随后再弹出一条笼统的“操作失败”。
@@ -257,10 +257,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
       }
     },
     setSwitch(key: SwitchKey, value: boolean) {
-      return this.perform(() => setSwitchApi(key, value), '开关已保存')
+      const silent = key === 'wangkaEnable' || key === 'syncEnable'
+      return this.perform(() => setSwitchApi(key, value), silent ? '' : '开关已保存')
     },
-    setRoomOpen(value: boolean) {
-      return this.perform(() => setRoomApi(value), value ? '启动成功' : '关闭成功')
+    setRoomOpen(value: boolean, silent = false) {
+      return this.perform(() => setRoomApi(value), silent ? '' : value ? '启动成功' : '关闭成功')
     },
     async saveConfig(payload: Record<string, any>) {
       this.saving = true
@@ -462,8 +463,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
     clearAllMemberFlows(password: string) {
       return this.perform(() => clearAllMemberFlowsApi(password), '全部会员流水已清理')
     },
-    clearMember(id: string) {
-      return this.perform(() => clearMemberApi(id), '会员流水已清理')
+    clearMember(id: string, password: string) {
+      return this.perform(() => clearMemberApi(id, password), '会员流水已清理')
+    },
+    deleteMember(id: string, password: string) {
+      return this.perform(() => deleteMemberApi(id, password), '已删除')
     },
     auditAmount(id: string, status: '已通过' | '已拒绝', remark = '') {
       return this.perform(() => auditAmountApi(id, status, remark), '审核结果已保存')
@@ -534,15 +538,13 @@ const useLucky5StoreBase = defineStore('lucky5', {
     saveFollowOrder(payload: Record<string, any>) {
       return this.perform(() => saveFollowOrderApi(payload), '跟单设置已保存')
     },
-    remove(collection: 'fakeOrders' | 'quickCommands' | 'followOrders' | 'members', id: string) {
+    remove(collection: 'fakeOrders' | 'quickCommands' | 'followOrders', id: string) {
       const action =
         collection === 'fakeOrders'
           ? () => deleteFakeOrderApi(id)
           : collection === 'quickCommands'
             ? () => deleteQuickCommandApi(id)
-            : collection === 'followOrders'
-              ? () => deleteFollowOrderApi(id)
-              : () => deleteMemberApi(id)
+            : () => deleteFollowOrderApi(id)
       return this.perform(action, '已删除')
     },
     markMessage(id: number, status: string) {

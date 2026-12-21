@@ -9,6 +9,8 @@ const desktopStyles = readFileSync(
   'utf8'
 )
 const mobileStyles = readFileSync(resolve(__dirname, '../src/styles/admin-mobile.scss'), 'utf8')
+const lotteryApi = readFileSync(resolve(__dirname, '../src/api/lottery/index.ts'), 'utf8')
+const lotteryStore = readFileSync(resolve(__dirname, '../src/store/modules/lottery.ts'), 'utf8')
 
 test('member cleanup uses the password confirmation dialog from the reference page', () => {
   assert.match(memberPage, /class="lucky-dialog member-clear-dialog"/)
@@ -32,4 +34,21 @@ test('member cleanup uses the password confirmation dialog from the reference pa
     mobileStyles,
     /\.el-dialog\.member-clear-dialog\s*\{[\s\S]*?\.el-dialog__body\s*\{[^}]*padding:\s*30px;/
   )
+})
+
+test('member cleanup and deletion submit the password before the protected API operation', () => {
+  assert.match(memberPage, /openProtectedMemberAction\('clearAll'\)/)
+  assert.match(memberPage, /openProtectedMemberAction\('clearMember', row\)/)
+  assert.match(memberPage, /openProtectedMemberAction\('deleteMember', row\)/)
+  assert.match(memberPage, /store\.clearMember\(row\.id, clearPassword\.value\)/)
+  assert.match(memberPage, /store\.deleteMember\(row\.id, clearPassword\.value\)/)
+  assert.match(lotteryApi, /clearMemberApi = \(id: string, password: string\)[\s\S]*?data: \{ password \}/)
+  assert.match(lotteryApi, /deleteMemberApi = \(id: string, password: string\)[\s\S]*?data: \{ password \}/)
+  assert.match(lotteryStore, /clearMember\(id: string, password: string\)/)
+  assert.match(lotteryStore, /deleteMember\(id: string, password: string\)/)
+})
+
+test('copying a member link uses the requested blocking success prompt', () => {
+  assert.match(memberPage, /await navigator\.clipboard\.writeText\(value\)/)
+  assert.match(memberPage, /window\.alert\('复制成功'\)/)
 })

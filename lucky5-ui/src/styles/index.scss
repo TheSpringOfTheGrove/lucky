@@ -5,6 +5,14 @@
 @use 'element-plus/theme-chalk/dark/css-vars.css';
 @use './admin-mobile.scss';
 
+@media (pointer: coarse) {
+  html,
+  body,
+  #app {
+    touch-action: pan-x pan-y;
+  }
+}
+
 .reset-margin [class*='el-icon'] + span {
   margin-left: 2px !important;
 }

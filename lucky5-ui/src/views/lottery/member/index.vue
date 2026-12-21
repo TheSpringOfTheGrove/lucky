@@ -25,6 +25,11 @@ const memberVisible = ref(false)
 const transferVisible = ref(false)
 const clearAllVisible = ref(false)
 const clearPassword = ref('')
+const protectedMemberAction = ref<{
+  type: 'clearAll' | 'clearMember' | 'deleteMember'
+  row?: any
+} | null>(null)
+const protectedMemberActionSubmitting = ref(false)
 const linkVisible = ref(false)
 const linkData = ref<Record<string, string | number>>({})
 const linkQrs = ref<Record<string, string>>({})
@@ -206,15 +211,51 @@ const submitTransfer = async () => {
   }
 }
 
-const clearAllFlows = async () => {
+const openProtectedMemberAction = (
+  type: 'clearAll' | 'clearMember' | 'deleteMember',
+  row?: any
+) => {
+  if (protectedMemberActionSubmitting.value || store.saving) return
+  protectedMemberAction.value = { type, row }
+  clearPassword.value = ''
+  clearAllVisible.value = true
+}
+
+const resetProtectedMemberAction = () => {
+  clearPassword.value = ''
+  protectedMemberAction.value = null
+}
+
+const submitProtectedMemberAction = async () => {
   if (!clearPassword.value) {
     ElMessage.warning('请输入管理员密码')
     return
   }
-  const saved = await store.clearAllMemberFlows(clearPassword.value)
-  if (saved) {
-    clearAllVisible.value = false
-    clearPassword.value = ''
+  if (!protectedMemberAction.value || protectedMemberActionSubmitting.value || store.saving) return
+  protectedMemberActionSubmitting.value = true
+  try {
+    const { type, row } = protectedMemberAction.value
+    let saved: any = false
+    if (type === 'clearAll') {
+      saved = await store.clearAllMemberFlows(clearPassword.value)
+    } else if (type === 'clearMember' && row) {
+      saved = await store.clearMember(row.id, clearPassword.value)
+    } else if (type === 'deleteMember' && row) {
+      const check = await store.getMemberDeletionCheck(row.id)
+      if (!check) return
+      if (!check.allowed) {
+        clearAllVisible.value = false
+        await ElMessageBox.alert((check.reasons || []).join('；'), `暂不能删除 ${row.name}`, {
+          type: 'warning',
+          confirmButtonText: '知道了'
+        })
+        return
+      }
+      saved = await store.deleteMember(row.id, clearPassword.value)
+    }
+    if (saved) clearAllVisible.value = false
+  } finally {
+    protectedMemberActionSubmitting.value = false
   }
 }
 
@@ -266,18 +307,11 @@ const rotateLink = async () => {
 }
 
 const copy = async (value: string) => {
-  await navigator.clipboard.writeText(value)
-  ElMessage.success('已复制')
-}
-
-const clearMember = async (row: any) => {
   try {
-    await ElMessageBox.confirm(`确认清理 ${row.name} 的投额和盈亏流水？`, '清理流水', {
-      type: 'warning'
-    })
-    await store.clearMember(row.id)
+    await navigator.clipboard.writeText(value)
+    window.alert('复制成功')
   } catch {
-    // User cancelled.
+    ElMessage.error('复制失败')
   }
 }
 
@@ -286,28 +320,6 @@ const openDetails = async (row: any) => {
   if (!data) return
   details.value = data
   detailsVisible.value = true
-}
-
-const deleteMember = async (row: any) => {
-  try {
-    const check = await store.getMemberDeletionCheck(row.id)
-    if (!check) return
-    if (!check.allowed) {
-      await ElMessageBox.alert((check.reasons || []).join('；'), `暂不能删除 ${row.name}`, {
-        type: 'warning',
-        confirmButtonText: '知道了'
-      })
-      return
-    }
-    await ElMessageBox.confirm(
-      `确认删除会员 ${row.name}？历史订单、消息和资金流水仍会保留。`,
-      '删除会员',
-      { type: 'warning' }
-    )
-    await store.remove('members', row.id)
-  } catch {
-    // User cancelled.
-  }
 }
 
 const avatarColor = (avatar: number) =>
@@ -403,7 +415,7 @@ onBeforeUnmount(stopMemberRefresh)
             /></el-button>
           </el-tooltip>
           <el-tooltip content="清理数据">
-            <el-button class="member-toolbar__delete" @click="clearAllVisible = true"
+            <el-button class="member-toolbar__delete" @click="openProtectedMemberAction('clearAll')"
               ><Icon icon="fa:trash" :size="14"
             /></el-button>
           </el-tooltip>
@@ -481,10 +493,14 @@ onBeforeUnmount(stopMemberRefresh)
             <el-button size="small" @click="openTransfer(row, '上分')">上分</el-button>
             <el-button size="small" @click="openTransfer(row, '下分')">下分</el-button>
             <el-button size="small" :type="row.eatEnabled ? 'danger' : undefined" @click="toggleEat(row)">吃码</el-button>
-            <el-button size="small" @click="clearMember(row)">清流水</el-button>
+            <el-button size="small" @click="openProtectedMemberAction('clearMember', row)"
+              >清流水</el-button
+            >
             <el-button size="small" @click="openDetails(row)">查询</el-button>
             <el-button size="small" @click="store.changeMemberAvatar(row.id)">换头像</el-button>
-            <el-button size="small" type="danger" @click="deleteMember(row)">删除</el-button>
+            <el-button size="small" type="danger" @click="openProtectedMemberAction('deleteMember', row)"
+              >删除</el-button
+            >
           </div>
         </template>
         <el-table-column type="expand" width="1">
@@ -498,11 +514,17 @@ onBeforeUnmount(stopMemberRefresh)
               <el-button size="small" @click="openTransfer(row, '上分')">上</el-button>
               <el-button size="small" @click="openTransfer(row, '下分')">下</el-button>
               <el-button size="small" :type="row.eatEnabled ? 'danger' : undefined" @click="toggleEat(row)">吃</el-button>
-              <el-button size="small" @click="clearMember(row)">清</el-button>
+              <el-button size="small" @click="openProtectedMemberAction('clearMember', row)"
+                >清</el-button
+              >
               <el-button size="small" @click="openDetails(row)">查</el-button>
               <el-button size="small" @click="store.changeMemberAvatar(row.id)">换</el-button>
               <el-tooltip content="删除"
-                ><el-button size="small" type="danger" circle @click="deleteMember(row)"
+                ><el-button
+                  size="small"
+                  type="danger"
+                  circle
+                  @click="openProtectedMemberAction('deleteMember', row)"
                   ><Icon icon="fa:trash" :size="14" /></el-button
               ></el-tooltip>
             </div>
@@ -677,7 +699,7 @@ onBeforeUnmount(stopMemberRefresh)
       class="lucky-dialog member-clear-dialog"
       :show-close="false"
       :close-on-click-modal="false"
-      @closed="clearPassword = ''"
+      @closed="resetProtectedMemberAction"
     >
       <el-input
         v-model="clearPassword"
@@ -685,7 +707,7 @@ onBeforeUnmount(stopMemberRefresh)
         autocomplete="current-password"
         placeholder="请输入密码"
         aria-label="请输入密码"
-        @keyup.enter="clearAllFlows"
+        @keyup.enter="submitProtectedMemberAction"
       />
       <template #footer>
         <el-button class="member-clear-dialog__cancel" @click="clearAllVisible = false"
@@ -693,8 +715,8 @@ onBeforeUnmount(stopMemberRefresh)
         >
         <el-button
           class="member-clear-dialog__confirm"
-          :loading="store.saving"
-          @click="clearAllFlows"
+          :loading="protectedMemberActionSubmitting || store.saving"
+          @click="submitProtectedMemberAction"
           >确认</el-button
         >
       </template>

@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Map;
@@ -99,10 +100,12 @@ class LotteryMemberSnapshotTest {
     }
 
     @Test
-    void statisticsUseCompletedMarketSessionRanges() {
+    void statisticsUseActiveMarketSessionRanges() {
         when(memberMapper.selectMemberStatistics(eq(1L), eq(1L), any(LocalDateTime.class),
                 any(LocalDateTime.class))).thenReturn(List.of());
-        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate businessDate = now.toLocalTime().isBefore(LocalTime.of(8, 0))
+                ? now.toLocalDate().minusDays(1) : now.toLocalDate();
 
         service.getMemberStatistics(1);
         service.getMemberStatistics(2);
@@ -113,12 +116,12 @@ class LotteryMemberSnapshotTest {
         verify(memberMapper, times(3)).selectMemberStatistics(eq(1L), eq(1L), startCaptor.capture(),
                 endCaptor.capture());
         assertThat(startCaptor.getAllValues()).containsExactly(
-                today.minusDays(1).atTime(8, 0),
-                today.minusDays(2).atTime(8, 0),
-                today.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY)).atTime(8, 0));
+                businessDate.atTime(8, 0),
+                businessDate.minusDays(1).atTime(8, 0),
+                businessDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).atTime(8, 0));
         assertThat(endCaptor.getAllValues()).containsExactly(
-                today.atTime(5, 0),
-                today.minusDays(1).atTime(5, 0),
-                today.atTime(5, 0));
+                businessDate.plusDays(1).atTime(5, 0),
+                businessDate.atTime(5, 0),
+                businessDate.plusDays(1).atTime(5, 0));
     }
 }

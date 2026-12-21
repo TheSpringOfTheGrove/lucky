@@ -52,6 +52,20 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload()
 })
 
+// Mobile Safari can ignore user-scalable=no for pinch gestures. Keep every public room and admin
+// route at the same scale while preserving ordinary one-finger page and table scrolling.
+const preventPageZoom = (event: Event) => event.preventDefault()
+for (const eventName of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(eventName, preventPageZoom, { passive: false })
+}
+document.addEventListener(
+  'touchmove',
+  (event) => {
+    if (event.touches.length > 1) event.preventDefault()
+  },
+  { passive: false }
+)
+
 // 创建实例
 const setupAll = async () => {
   const app = createApp(App)

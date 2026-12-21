@@ -228,8 +228,9 @@ public class LotteryController {
 
     @PostMapping("/members/{id}/clear")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
-    public CommonResult<Boolean> clearMember(@PathVariable String id) {
-        lotteryService.clearMember(id);
+    public CommonResult<Boolean> clearMember(@PathVariable String id,
+                                             @Valid @RequestBody LotteryReqVO.Password reqVO) {
+        lotteryService.clearMember(id, reqVO.getPassword());
         return success(true);
     }
 
@@ -241,8 +242,9 @@ public class LotteryController {
 
     @DeleteMapping("/members/{id}")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
-    public CommonResult<Boolean> deleteMember(@PathVariable String id) {
-        lotteryService.deleteMember(id);
+    public CommonResult<Boolean> deleteMember(@PathVariable String id,
+                                              @Valid @RequestBody LotteryReqVO.Password reqVO) {
+        lotteryService.deleteMember(id, reqVO.getPassword());
         return success(true);
     }
 

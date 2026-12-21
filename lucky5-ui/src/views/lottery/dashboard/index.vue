@@ -42,17 +42,35 @@ const saveIntegration = async () => {
 
 const syncMarketNotice =
   '网盘卡顿正常掉单，如果网盘卡死情况下可能有机器人按照网盘不按情况，自行决定是否开启，此模式只在网盘卡时候使用，网盘正常时不要使用'
+const wangkaMarketNotice =
+  '网盘卡顿正常接单，如果网盘卡死情况下可能有机器人照按网盘不按情况，自行决定是否开启，此模式只在网盘卡时候使用，网盘正常时不要使用'
+const marketModeNotices: Partial<Record<SwitchKey, string>> = {
+  syncEnable: syncMarketNotice,
+  wangkaEnable: wangkaMarketNotice
+}
+
+const showDashboardNotice = (notice: string) => {
+  void ElMessageBox.alert(notice, '', {
+    confirmButtonText: '关闭',
+    showClose: false,
+    closeOnClickModal: false,
+    closeOnPressEscape: false,
+    customClass: 'dashboard-notice'
+  })
+}
 
 const changeSwitch = (key: SwitchKey, value: boolean) => {
   void store.setSwitch(key, value)
-  if (key === 'syncEnable') {
-    void ElMessageBox.alert(syncMarketNotice, '', {
-      confirmButtonText: '关闭',
-      showClose: false,
-      closeOnClickModal: false,
-      closeOnPressEscape: false,
-      customClass: 'sync-market-notice'
-    })
+  const notice = marketModeNotices[key]
+  if (notice) {
+    showDashboardNotice(notice)
+  }
+}
+
+const changeRoomOpen = async (value: boolean) => {
+  const result = await store.setRoomOpen(value, true)
+  if (result !== false) {
+    showDashboardNotice('操作成功')
   }
 }
 
@@ -181,7 +199,7 @@ onBeforeUnmount(() => {
             :model-value="store.room.open"
             :disabled="store.saving"
             aria-label="启动状态"
-            @change="(value: boolean) => store.setRoomOpen(value)"
+            @change="changeRoomOpen"
           />
         </div>
       </article>
@@ -484,33 +502,33 @@ onBeforeUnmount(() => {
   }
 }
 
-:global(.sync-market-notice.el-message-box) {
+:global(.dashboard-notice.el-message-box) {
   width: min(420px, calc(100vw - 32px));
   max-width: none;
   padding: 14px 20px 10px;
   border-radius: 14px;
 }
 
-:global(.sync-market-notice .el-message-box__header) {
+:global(.dashboard-notice .el-message-box__header) {
   display: none;
 }
 
-:global(.sync-market-notice .el-message-box__content) {
+:global(.dashboard-notice .el-message-box__content) {
   padding: 0;
 }
 
-:global(.sync-market-notice .el-message-box__message) {
+:global(.dashboard-notice .el-message-box__message) {
   font-size: 16px;
   line-height: 24px;
   text-align: left;
 }
 
-:global(.sync-market-notice .el-message-box__btns) {
+:global(.dashboard-notice .el-message-box__btns) {
   justify-content: flex-end;
   padding: 8px 0 0;
 }
 
-:global(.sync-market-notice .el-message-box__btns .el-button) {
+:global(.dashboard-notice .el-message-box__btns .el-button) {
   height: auto;
   min-height: 0;
   padding: 0;

@@ -1301,19 +1301,22 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     /**
-     * Member turnover follows the completed market session rather than a calendar day:
-     * the market opens at 08:00 and closes at 05:00 on the following date.
+     * Member turnover follows the active market session rather than a calendar day:
+     * the business date changes at 08:00 and closes at 05:00 on the following date.
      */
     private HistoryRange memberStatisticsRange(Integer timeType) {
         int normalized = timeType == null ? 1 : timeType;
-        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate businessDate = now.toLocalTime().isBefore(MEMBER_STATISTICS_OPEN_TIME)
+                ? now.toLocalDate().minusDays(1) : now.toLocalDate();
+        LocalDate weekStart = businessDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY));
         return switch (normalized) {
-            case 1 -> new HistoryRange(today.minusDays(1).atTime(MEMBER_STATISTICS_OPEN_TIME),
-                    today.atTime(MEMBER_STATISTICS_CLOSE_TIME));
-            case 2 -> new HistoryRange(today.minusDays(2).atTime(MEMBER_STATISTICS_OPEN_TIME),
-                    today.minusDays(1).atTime(MEMBER_STATISTICS_CLOSE_TIME));
-            case 3 -> new HistoryRange(today.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY))
-                    .atTime(MEMBER_STATISTICS_OPEN_TIME), today.atTime(MEMBER_STATISTICS_CLOSE_TIME));
+            case 1 -> new HistoryRange(businessDate.atTime(MEMBER_STATISTICS_OPEN_TIME),
+                    businessDate.plusDays(1).atTime(MEMBER_STATISTICS_CLOSE_TIME));
+            case 2 -> new HistoryRange(businessDate.minusDays(1).atTime(MEMBER_STATISTICS_OPEN_TIME),
+                    businessDate.atTime(MEMBER_STATISTICS_CLOSE_TIME));
+            case 3 -> new HistoryRange(weekStart.atTime(MEMBER_STATISTICS_OPEN_TIME),
+                    businessDate.plusDays(1).atTime(MEMBER_STATISTICS_CLOSE_TIME));
             default -> new HistoryRange(null, null);
         };
     }
@@ -1483,7 +1486,8 @@ public class LotteryServiceImpl implements LotteryService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void clearMember(String id) {
+    public void clearMember(String id, String password) {
+        verifyCurrentPassword(password);
         MemberDO member = requireMember(id);
         LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
         List<String> unsafe = check.flowClearReasons();
@@ -1504,7 +1508,8 @@ public class LotteryServiceImpl implements LotteryService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void deleteMember(String id) {
+    public void deleteMember(String id, String password) {
+        verifyCurrentPassword(password);
         MemberDO member = requireMember(id);
         LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
         if (!check.allowed()) throw exception(MEMBER_DELETE_BLOCKED, String.join("；", check.reasons()));

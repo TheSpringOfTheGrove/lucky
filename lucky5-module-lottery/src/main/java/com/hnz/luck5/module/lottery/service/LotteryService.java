@@ -81,11 +81,11 @@ public interface LotteryService {
 
     int clearAllMemberFlows(String password);
 
-    void clearMember(String id);
+    void clearMember(String id, String password);
 
     Map<String, Object> getMemberDeletionCheck(String id);
 
-    void deleteMember(String id);
+    void deleteMember(String id, String password);
 
     void saveDiscounts(LotteryReqVO.Discounts reqVO);
 

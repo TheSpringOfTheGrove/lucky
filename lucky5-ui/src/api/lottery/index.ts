@@ -178,12 +178,14 @@ export const changeMemberAvatarApi = (id: string) =>
 export const clearAllMemberFlowsApi = (password: string) =>
   request.post({ url: `${base}/members/clear-flows`, data: { password } })
 
-export const clearMemberApi = (id: string) => request.post({ url: `${base}/members/${id}/clear` })
+export const clearMemberApi = (id: string, password: string) =>
+  request.post({ url: `${base}/members/${id}/clear`, data: { password } })
 
 export const getMemberDeletionCheckApi = (id: string) =>
   request.get<Record<string, any>>({ url: `${base}/members/${id}/deletion-check` })
 
-export const deleteMemberApi = (id: string) => request.delete({ url: `${base}/members/${id}` })
+export const deleteMemberApi = (id: string, password: string) =>
+  request.delete({ url: `${base}/members/${id}`, data: { password } })
 
 export const saveDiscountsApi = (members: Record<string, any>[]) =>
   request.put({ url: `${base}/member-discounts`, data: { members } })
