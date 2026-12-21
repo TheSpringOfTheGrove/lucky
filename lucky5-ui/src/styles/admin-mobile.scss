@@ -137,8 +137,8 @@ body.lucky-admin-theme .legacy-mobile-table--member-scroll {
     flex-wrap: nowrap;
   }
   th.legacy-mobile-table__stacked-header-column {
-    width: 52px;
-    min-width: 52px !important;
+    width: 34px;
+    min-width: 34px !important;
     white-space: normal !important;
   }
   .legacy-mobile-table__stacked-header-label {
@@ -970,6 +970,17 @@ body.lucky-admin-theme .dashboard-breadcrumb {
       }
       .el-dialog__footer .el-button {
         min-width: 0;
+      }
+    }
+    .el-dialog.member-clear-dialog {
+      .el-dialog__header {
+        display: none;
+      }
+      .el-dialog__body {
+        padding: 30px;
+      }
+      .el-dialog__footer {
+        padding: 25px 20px 15px;
       }
     }
     .el-dialog.owner-account-dialog .owner-account-pagination {

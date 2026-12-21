@@ -15,10 +15,15 @@ const mobileStyles = readFileSync(resolve(__dirname, '../src/styles/admin-mobile
 
 test('member columns can use compact widths only on mobile', () => {
   assert.match(legacyTable, /definition\?\.mobileWidth \?\? definition\?\.\['mobile-width'\]/)
+  assert.match(memberPage, /label="微信\/飞鱼\/蓝鲸昵称"[\s\S]*?mobile-width="34"/)
   assert.match(memberPage, /label="积分"[^>]*mobile-width="36"/)
   assert.match(memberPage, /label="投分"[^>]*mobile-width="36"/)
   assert.match(memberPage, /label="盈亏"[^>]*mobile-width="36"/)
   assert.match(mobileStyles, /legacy-mobile-table--member-scroll[\s\S]*?padding:\s*4px 3px;/)
+  assert.match(
+    mobileStyles,
+    /th\.legacy-mobile-table__stacked-header-column\s*\{[^}]*width:\s*34px;[^}]*min-width:\s*34px\s*!important;/s
+  )
 })
 
 test('automatic proxy header is vertical on mobile', () => {

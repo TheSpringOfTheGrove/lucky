@@ -673,18 +673,30 @@ onBeforeUnmount(stopMemberRefresh)
 
     <el-dialog
       v-model="clearAllVisible"
-      title="清理全部会员流水"
       width="440px"
-      class="lucky-dialog"
+      class="lucky-dialog member-clear-dialog"
+      :show-close="false"
+      :close-on-click-modal="false"
+      @closed="clearPassword = ''"
     >
-      <el-form label-width="80px">
-        <el-form-item label="密码">
-          <el-input v-model="clearPassword" type="password" show-password />
-        </el-form-item>
-      </el-form>
+      <el-input
+        v-model="clearPassword"
+        type="password"
+        autocomplete="current-password"
+        placeholder="请输入密码"
+        aria-label="请输入密码"
+        @keyup.enter="clearAllFlows"
+      />
       <template #footer>
-        <el-button @click="clearAllVisible = false">取消</el-button>
-        <el-button type="danger" :loading="store.saving" @click="clearAllFlows">确定</el-button>
+        <el-button class="member-clear-dialog__cancel" @click="clearAllVisible = false"
+          >取消</el-button
+        >
+        <el-button
+          class="member-clear-dialog__confirm"
+          :loading="store.saving"
+          @click="clearAllFlows"
+          >确认</el-button
+        >
       </template>
     </el-dialog>
 
