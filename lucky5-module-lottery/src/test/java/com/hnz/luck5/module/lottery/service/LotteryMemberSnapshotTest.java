@@ -1,7 +1,13 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.module.lottery.dal.dataobject.AmountRecordDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
+import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
+import com.hnz.luck5.module.lottery.dal.mysql.AmountRecordMapper;
+import com.hnz.luck5.module.lottery.dal.mysql.BalanceLedgerMapper;
+import com.hnz.luck5.module.lottery.dal.mysql.DrawMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.MemberMapper;
+import com.hnz.luck5.module.lottery.dal.mysql.OrderMapper;
 import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +39,14 @@ class LotteryMemberSnapshotTest {
 
     @Mock
     private MemberMapper memberMapper;
+    @Mock
+    private AmountRecordMapper amountRecordMapper;
+    @Mock
+    private OrderMapper orderMapper;
+    @Mock
+    private DrawMapper drawMapper;
+    @Mock
+    private BalanceLedgerMapper balanceLedgerMapper;
 
     private LotteryServiceImpl service;
 
@@ -41,6 +55,11 @@ class LotteryMemberSnapshotTest {
         TenantContextHolder.setTenantId(1L);
         service = new LotteryServiceImpl();
         ReflectionTestUtils.setField(service, "memberMapper", memberMapper);
+        ReflectionTestUtils.setField(service, "amountRecordMapper", amountRecordMapper);
+        ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
+        ReflectionTestUtils.setField(service, "drawMapper", drawMapper);
+        ReflectionTestUtils.setField(service, "balanceLedgerMapper", balanceLedgerMapper);
+        ReflectionTestUtils.setField(service, "rebateCalculator", new LotteryRebateCalculator());
     }
 
     @AfterEach
@@ -123,5 +142,51 @@ class LotteryMemberSnapshotTest {
                 businessDate.plusDays(1).atTime(5, 0),
                 businessDate.atTime(5, 0),
                 businessDate.plusDays(1).atTime(5, 0));
+    }
+
+    @Test
+    void memberDetailsUseSelectedRangeRowsForSummaryAndLists() {
+        MemberDO member = new MemberDO();
+        member.setId("M-4");
+        member.setUserId(1L);
+        member.setName("晓远");
+        member.setBalance(new BigDecimal("31932.80"));
+        member.setMemberType("REAL");
+        when(memberMapper.selectById("M-4")).thenReturn(member);
+
+        AmountRecordDO amount = new AmountRecordDO();
+        amount.setId("A-1");
+        amount.setUserId(1L);
+        amount.setMemberId("M-4");
+        amount.setMemberName("晓远");
+        amount.setType("上分");
+        amount.setAmount(new BigDecimal("100"));
+        amount.setStatus("已通过");
+        when(amountRecordMapper.selectList(any())).thenReturn(List.of(amount));
+
+        OrderDO order = new OrderDO();
+        order.setId("O-1");
+        order.setUserId(1L);
+        order.setMemberId("M-4");
+        order.setMemberName("晓远");
+        order.setPeriod("20261220060");
+        order.setContent("123各1");
+        order.setAmount(new BigDecimal("100"));
+        order.setWin(new BigDecimal("120"));
+        order.setStatus("已中奖");
+        order.setOrderType("PLAYER");
+        order.setItemCount(1);
+        when(orderMapper.selectList(any())).thenReturn(List.of(order));
+        when(drawMapper.selectList(any())).thenReturn(List.of());
+        when(balanceLedgerMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> result = service.getMemberDetails("M-4", 2);
+
+        assertThat(result.get("timeType")).isEqualTo(2);
+        assertThat(result.get("balance")).isEqualTo(new BigDecimal("31932.80"));
+        assertThat(result.get("totalBet")).isEqualTo(new BigDecimal("100.00"));
+        assertThat(result.get("profitLoss")).isEqualTo(new BigDecimal("20.00"));
+        assertThat((List<?>) result.get("amountRecords")).hasSize(1);
+        assertThat((List<?>) result.get("orders")).hasSize(1);
     }
 }

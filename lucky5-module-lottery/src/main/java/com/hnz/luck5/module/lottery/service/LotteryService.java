@@ -64,7 +64,7 @@ public interface LotteryService {
 
     List<Map<String, Object>> getDrawHistory(String period);
 
-    Map<String, Object> getMemberDetails(String id);
+    Map<String, Object> getMemberDetails(String id, Integer timeType);
 
     Map<String, String> getMemberLinks(String id, String origin);
 

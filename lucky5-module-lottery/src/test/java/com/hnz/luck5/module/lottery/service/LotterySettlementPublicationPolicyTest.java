@@ -1,5 +1,6 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +38,19 @@ class LotterySettlementPublicationPolicyTest {
         assertThat(LotteryServiceImpl.requiresRouteSettlement(order)).isTrue();
         order.setDeliveryMode(null);
         assertThat(LotteryServiceImpl.requiresRouteSettlement(order)).isTrue();
+    }
+
+    @Test
+    void ordersBeforeFlowClearDoNotRepopulateClearedStatistics() {
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 22, 8, 0);
+        MemberDO member = new MemberDO();
+        member.setFlowClearedAt(clearedAt);
+        OrderDO oldOrder = new OrderDO();
+        oldOrder.setCreateTime(clearedAt.minusSeconds(1));
+        OrderDO newOrder = new OrderDO();
+        newOrder.setCreateTime(clearedAt);
+
+        assertThat(LotteryServiceImpl.countsTowardCurrentFlow(member, oldOrder)).isFalse();
+        assertThat(LotteryServiceImpl.countsTowardCurrentFlow(member, newOrder)).isTrue();
     }
 }

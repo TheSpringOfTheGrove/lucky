@@ -208,6 +208,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryBatchInsertService batchInsertService;
     @Resource private LotteryMarketOrderStateService marketOrderStateService;
     @Resource private LotteryMemberDeletionGuard memberDeletionGuard;
+    @Resource private LotteryDailyFlowClearService dailyFlowClearService;
     @Resource private LotteryPlayerLinkDomainPool playerLinkDomainPool;
     @Resource private PlatformTransactionManager transactionManager;
     @Resource private Wa55MarketOrderClient marketOrderClient;
@@ -1349,28 +1350,60 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     @Override
-    public Map<String, Object> getMemberDetails(String id) {
+    public Map<String, Object> getMemberDetails(String id, Integer timeType) {
         MemberDO member = requireMember(id);
         boolean autoProxy = isAutoProxy(member);
-        List<AmountRecordDO> amounts = autoProxy ? List.of() : amountRecordMapper.selectList(new LambdaQueryWrapper<AmountRecordDO>()
-                .eq(AmountRecordDO::getMemberId, id).ne(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY)
-                .orderByDesc(AmountRecordDO::getCreateTime).last("LIMIT 20"));
-        List<OrderDO> orders = autoProxy ? List.of() : orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
-                .eq(OrderDO::getMemberId, id).ne(OrderDO::getOrderType, TYPE_AUTO_PROXY)
-                .orderByDesc(OrderDO::getCreateTime).last("LIMIT 20"));
-        List<String> ids = orders.stream().map(OrderDO::getId).toList();
-        Map<String, List<BetItemDO>> items = ids.isEmpty() ? Map.of() : itemsByOrderWithExpandedSnapshots(
-                betItemMapper.selectList(new LambdaQueryWrapper<BetItemDO>().in(BetItemDO::getOrderId, ids)));
-        List<RebateRecordDO> rebates = rebateRecordMapper.selectList(new LambdaQueryWrapper<RebateRecordDO>()
-                .eq(RebateRecordDO::getMemberId, id));
-        List<BalanceLedgerDO> ledgers = autoProxy ? List.of() : balanceLedgerMapper.selectList(new LambdaQueryWrapper<BalanceLedgerDO>()
-                .eq(BalanceLedgerDO::getMemberId, id).orderByDesc(BalanceLedgerDO::getCreateTime).last("LIMIT 100"));
-        Map<String, Object> result = memberMap(member, rebateCalculator.calculate(member, orders, items, rebates,
-                enabled("dragonTigerSeparateRebate", member.getUserId())));
+        int normalizedTimeType = timeType != null && Set.of(1, 2, 3).contains(timeType) ? timeType : 1;
+        HistoryRange requestedRange = memberStatisticsRange(normalizedTimeType);
+        LocalDateTime rangeStart = requestedRange.start();
+        if (member.getFlowClearedAt() != null && member.getFlowClearedAt().isAfter(rangeStart)) {
+            rangeStart = member.getFlowClearedAt();
+        }
+        LocalDateTime rangeEnd = requestedRange.end();
+        boolean emptyRange = !rangeStart.isBefore(rangeEnd);
+
+        List<AmountRecordDO> amounts = autoProxy || emptyRange ? List.of()
+                : amountRecordMapper.selectList(new LambdaQueryWrapper<AmountRecordDO>()
+                        .eq(AmountRecordDO::getUserId, member.getUserId())
+                        .eq(AmountRecordDO::getMemberId, id)
+                        .and(query -> query.isNull(AmountRecordDO::getRecordSource)
+                                .or().ne(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY))
+                        .ge(AmountRecordDO::getCreateTime, rangeStart)
+                        .lt(AmountRecordDO::getCreateTime, rangeEnd)
+                        .orderByDesc(AmountRecordDO::getCreateTime));
+        List<OrderDO> orders = autoProxy || emptyRange ? List.of()
+                : orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
+                        .eq(OrderDO::getUserId, member.getUserId())
+                        .eq(OrderDO::getMemberId, id)
+                        .and(query -> query.isNull(OrderDO::getOrderType)
+                                .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
+                        .ge(OrderDO::getCreateTime, rangeStart)
+                        .lt(OrderDO::getCreateTime, rangeEnd)
+                        .orderByDesc(OrderDO::getCreateTime));
+        List<BalanceLedgerDO> ledgers = autoProxy || emptyRange ? List.of()
+                : balanceLedgerMapper.selectList(new LambdaQueryWrapper<BalanceLedgerDO>()
+                        .eq(BalanceLedgerDO::getUserId, member.getUserId())
+                        .eq(BalanceLedgerDO::getMemberId, id)
+                        .ge(BalanceLedgerDO::getCreateTime, rangeStart)
+                        .lt(BalanceLedgerDO::getCreateTime, rangeEnd)
+                        .orderByDesc(BalanceLedgerDO::getCreateTime).last("LIMIT 100"));
+
+        BigDecimal rangeTotalBet = money(orders.stream()
+                .filter(item -> !"已退码".equals(item.getStatus()))
+                .map(OrderDO::getAmount).filter(Objects::nonNull).reduce(ZERO, BigDecimal::add));
+        BigDecimal rangeProfitLoss = money(orders.stream()
+                .filter(item -> Set.of("已中奖", "未中奖").contains(item.getStatus()))
+                .map(item -> value(item.getWin(), ZERO).subtract(value(item.getAmount(), ZERO)))
+                .reduce(ZERO, BigDecimal::add));
+        Map<String, Object> result = memberMap(member, rebateCalculator.empty());
+        result.put("totalBet", rangeTotalBet);
+        result.put("profitLoss", rangeProfitLoss);
+        result.put("timeType", normalizedTimeType);
         result.put("amountRecords", amounts.stream().map(this::amountRecordMap).toList());
+        Map<String, Integer> itemCounts = betItemCountsByOrder(member.getUserId(), orders);
         Map<String, String> drawResultsByPeriod = drawResultsForOrders(member.getUserId(), orders);
-        result.put("orders", orders.stream().map(item -> orderMap(item, items.getOrDefault(item.getId(), List.of()),
-                drawResultsByPeriod.get(item.getPeriod()))).toList());
+        result.put("orders", orders.stream().map(item -> orderSummaryMap(item,
+                drawResultsByPeriod.get(item.getPeriod()), itemCounts.getOrDefault(item.getId(), 0))).toList());
         result.put("balanceLedgers", ledgers.stream().map(this::balanceLedgerMap).toList());
         return result;
     }
@@ -1461,37 +1494,18 @@ public class LotteryServiceImpl implements LotteryService {
     @Transactional(rollbackFor = Exception.class)
     public int clearAllMemberFlows(String password) {
         verifyCurrentPassword(password);
-        List<MemberDO> members = memberMapper.selectList(null);
-        for (MemberDO member : members) {
-            LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), member.getId(), true);
-            List<String> unsafe = check.flowClearReasons();
-            if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, member.getName() + "：" + String.join("；", unsafe));
-        }
-        LocalDateTime now = LocalDateTime.now();
-        members.forEach(item -> {
-            item.setTotalBet(ZERO);
-            item.setProfitLoss(ZERO);
-            item.setFlowClearedAt(now);
-            item.setVersion(value(item.getVersion(), 0) + 1);
-            memberMapper.updateById(item);
-        });
-        chimaRecordMapper.selectList(null).forEach(item -> {
-            item.setFakeAmount(ZERO);
-            item.setTotalWin(ZERO);
-            chimaRecordMapper.updateById(item);
-        });
-        log("-", "清理全部会员流水 " + members.size() + " 人");
-        return members.size();
+        Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
+        int cleared = dailyFlowClearService.clearNow(userId, LocalDateTime.now());
+        log("-", "清理全部会员流水 " + cleared + " 人");
+        return cleared;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void clearMember(String id, String password) {
         verifyCurrentPassword(password);
-        MemberDO member = requireMember(id);
-        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
-        List<String> unsafe = check.flowClearReasons();
-        if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, String.join("；", unsafe));
+        MemberDO current = requireMember(id);
+        MemberDO member = lockMemberForMaintenance(current.getUserId(), id);
         member.setTotalBet(ZERO);
         member.setProfitLoss(ZERO);
         member.setFlowClearedAt(LocalDateTime.now());
@@ -1510,13 +1524,44 @@ public class LotteryServiceImpl implements LotteryService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteMember(String id, String password) {
         verifyCurrentPassword(password);
-        MemberDO member = requireMember(id);
-        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
-        if (!check.allowed()) throw exception(MEMBER_DELETE_BLOCKED, String.join("；", check.reasons()));
-        memberDeletionGuard.stopDependentTasks(member.getUserId(), check.member());
+        MemberDO current = requireMember(id);
+        // Stop durable workers before taking the owner finance lock. This avoids a lock cycle with a worker that
+        // already owns its task row and is waiting for the normal owner-state -> member lock sequence.
+        memberDeletionGuard.stopDependentTasks(current.getUserId(), current);
+        MemberDO member = lockMemberForMaintenance(current.getUserId(), id);
+        rejectPendingMemberAmounts(member);
         memberMapper.deleteById(id);
         normalizePullerRelations();
         log(member.getName(), "删除会员");
+    }
+
+    private MemberDO lockMemberForMaintenance(Long userId, String memberId) {
+        lockOwnerFinance(userId);
+        MemberDO member = DataPermissionUtils.executeIgnore(() -> memberMapper.selectOne(
+                new LambdaQueryWrapper<MemberDO>().eq(MemberDO::getUserId, userId)
+                        .eq(MemberDO::getId, memberId).last("LIMIT 1 FOR UPDATE")));
+        if (member == null) throw exception(MEMBER_NOT_FOUND);
+        return member;
+    }
+
+    private void rejectPendingMemberAmounts(MemberDO member) {
+        List<AmountRecordDO> pending = DataPermissionUtils.executeIgnore(() -> amountRecordMapper.selectList(
+                new LambdaQueryWrapper<AmountRecordDO>().eq(AmountRecordDO::getUserId, member.getUserId())
+                        .eq(AmountRecordDO::getMemberId, member.getId())
+                        .eq(AmountRecordDO::getStatus, "待审核").orderByAsc(AmountRecordDO::getCreateTime)));
+        LocalDateTime now = LocalDateTime.now();
+        String actor = loginName();
+        for (AmountRecordDO record : pending) {
+            record.setStatus("已拒绝");
+            record.setRemark("会员已删除，系统自动拒绝");
+            record.setAuditedAt(now);
+            record.setAuditedBy(actor);
+            int updated = amountRecordMapper.update(record, new LambdaUpdateWrapper<AmountRecordDO>()
+                    .eq(AmountRecordDO::getId, record.getId())
+                    .eq(AmountRecordDO::getUserId, member.getUserId())
+                    .eq(AmountRecordDO::getStatus, "待审核"));
+            if (updated == 1) updateAmountRequestReply(record, member);
+        }
     }
 
     @Override
@@ -1735,7 +1780,11 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> placeBet(LotteryReqVO.PlaceBet reqVO) {
-        return betResultMap(placeBetInternal(reqVO, loginName(), TYPE_PLAYER));
+        try {
+            return betResultMap(placeBetInternal(reqVO, loginName(), TYPE_PLAYER));
+        } catch (LotteryMarketBalanceService.InsufficientBalanceException ex) {
+            throw exception(MARKET_BALANCE_NOT_ENOUGH);
+        }
     }
 
     @Override
@@ -2591,13 +2640,20 @@ public class LotteryServiceImpl implements LotteryService {
             List<SettlementOrderPlan> memberPlans = entry.getValue();
             BigDecimal memberPayout = money(memberPlans.stream().map(SettlementOrderPlan::payout)
                     .reduce(ZERO, BigDecimal::add));
-            BigDecimal memberBet = money(memberPlans.stream().map(plan -> plan.order().getAmount())
+            // Clearing starts a new flow window without discarding a legitimate pending order. An older order
+            // still pays into the current balance, but its result must not re-populate the cleared counters.
+            List<SettlementOrderPlan> currentFlowPlans = memberPlans.stream()
+                    .filter(plan -> countsTowardCurrentFlow(member, plan.order())).toList();
+            BigDecimal currentFlowPayout = money(currentFlowPlans.stream().map(SettlementOrderPlan::payout)
+                    .reduce(ZERO, BigDecimal::add));
+            BigDecimal currentFlowBet = money(currentFlowPlans.stream().map(plan -> plan.order().getAmount())
                     .reduce(ZERO, BigDecimal::add));
             int memberVersion = value(member.getVersion(), 0);
             BigDecimal balanceBefore = money(member.getBalance());
             balancesBeforePayout.put(member.getId(), balanceBefore);
             member.setBalance(money(balanceBefore.add(memberPayout)));
-            member.setProfitLoss(money(value(member.getProfitLoss(), ZERO).add(memberPayout.subtract(memberBet))));
+            member.setProfitLoss(money(value(member.getProfitLoss(), ZERO)
+                    .add(currentFlowPayout.subtract(currentFlowBet))));
             member.setVersion(memberVersion + 1);
             int memberUpdated = DataPermissionUtils.executeIgnore(() -> memberMapper.updateSettlementIncludingDeleted(
                     TenantContextHolder.getRequiredTenantId(), userId, member.getId(), memberVersion,
@@ -3057,9 +3113,10 @@ public class LotteryServiceImpl implements LotteryService {
         BetResult result;
         try {
             result = placeBetInternal(bet, actor, TYPE_PLAYER, null, true);
+        } catch (LotteryMarketBalanceService.InsufficientBalanceException ex) {
+            return marketBalanceNotEnoughReply(member, reqVO, ex);
         } catch (ServiceException ex) {
             if (isMemberBalanceNotEnough(ex)) return balanceNotEnoughReply(member, reqVO);
-            if (isMarketBalanceNotEnough(ex)) return marketBalanceNotEnoughReply(member, reqVO);
             if (ISSUE_SOURCE_STALE.getCode().equals(ex.getCode())) return drawSourceStaleReply(member, reqVO);
             if (ROOM_CLOSED.getCode().equals(ex.getCode())) return roomClosedReply(member, reqVO);
             if (isPeriodClosed(ex)) return periodClosedReply(member, reqVO);
@@ -3673,21 +3730,29 @@ public class LotteryServiceImpl implements LotteryService {
             bet.setSentAt(reqVO.getSentAt());
             try {
                 return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, null, true));
+            } catch (LotteryMarketBalanceService.InsufficientBalanceException ex) {
+                LotteryReqVO.IncomingMessage rejected = rejectedRoomBet(member, reqVO, access, bet);
+                return marketBalanceNotEnoughReply(member, rejected, ex);
             } catch (ServiceException ex) {
-                LotteryReqVO.IncomingMessage rejected = new LotteryReqVO.IncomingMessage();
-                rejected.setMemberId(member.getId());
-                rejected.setMemberName(member.getName());
-                rejected.setPeriod(reqVO.getPeriod());
-                rejected.setContent(reqVO.getContent());
-                rejected.setChannel(access.channel());
-                rejected.setExternalId(bet.getExternalId());
-                rejected.setSentAt(reqVO.getSentAt());
+                LotteryReqVO.IncomingMessage rejected = rejectedRoomBet(member, reqVO, access, bet);
                 if (isMemberBalanceNotEnough(ex)) return balanceNotEnoughReply(member, rejected);
-                if (isMarketBalanceNotEnough(ex)) return marketBalanceNotEnoughReply(member, rejected);
                 if (isSafeBetRejection(ex)) return betRejectedReply(member, rejected, ex);
                 throw ex;
             }
         });
+    }
+
+    private LotteryReqVO.IncomingMessage rejectedRoomBet(MemberDO member, LotteryRoomReqVO.Bet reqVO,
+                                                           RoomAccess access, LotteryReqVO.PlaceBet bet) {
+        LotteryReqVO.IncomingMessage rejected = new LotteryReqVO.IncomingMessage();
+        rejected.setMemberId(member.getId());
+        rejected.setMemberName(member.getName());
+        rejected.setPeriod(reqVO.getPeriod());
+        rejected.setContent(reqVO.getContent());
+        rejected.setChannel(access.channel());
+        rejected.setExternalId(bet.getExternalId());
+        rejected.setSentAt(reqVO.getSentAt());
+        return rejected;
     }
 
     @Override
@@ -3738,7 +3803,11 @@ public class LotteryServiceImpl implements LotteryService {
         bet.setContent(content);
         bet.setChannel(channel);
         bet.setExternalId("player-follow:" + executionId);
-        return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, followId));
+        try {
+            return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, followId));
+        } catch (LotteryMarketBalanceService.InsufficientBalanceException ex) {
+            throw exception(MARKET_BALANCE_NOT_ENOUGH);
+        }
     }
 
     @Override
@@ -3876,9 +3945,10 @@ public class LotteryServiceImpl implements LotteryService {
         return required;
     }
 
-    private Map<String, Object> marketBalanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
-        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName(), reqVO.getPeriod(),
-                reqVO.getContent(), member.getBalance());
+    private Map<String, Object> marketBalanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO,
+                                                             LotteryMarketBalanceService.InsufficientBalanceException ex) {
+        String reply = robotReplyTemplate.marketBalanceNotEnough(member.getName(), ex.getRequiredAmount(),
+                ex.getAvailableBalance());
         MessageDO message = saveCommandMessage(member, reqVO, "BET_REJECTED", reply);
         message.setStatus("已拒绝");
         message.setError("余额不足");
@@ -3922,10 +3992,6 @@ public class LotteryServiceImpl implements LotteryService {
 
     private boolean isMemberBalanceNotEnough(ServiceException ex) {
         return MEMBER_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode());
-    }
-
-    private boolean isMarketBalanceNotEnough(ServiceException ex) {
-        return MARKET_BALANCE_NOT_ENOUGH.getCode().equals(ex.getCode());
     }
 
     private boolean isPeriodClosed(ServiceException ex) {
@@ -4748,6 +4814,12 @@ public class LotteryServiceImpl implements LotteryService {
 
     static boolean shouldPublishSettlementArtifacts(String actor, boolean hasOrders, LocalDateTime openedAt) {
         return !"system".equals(actor) || hasOrders || openedAt != null;
+    }
+
+    static boolean countsTowardCurrentFlow(MemberDO member, OrderDO order) {
+        if (member == null || member.getFlowClearedAt() == null) return true;
+        return order != null && order.getCreateTime() != null
+                && !order.getCreateTime().isBefore(member.getFlowClearedAt());
     }
 
     private boolean bool(Boolean value) {

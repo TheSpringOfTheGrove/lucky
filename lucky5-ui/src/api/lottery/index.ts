@@ -157,8 +157,11 @@ export const getDrawHistoryApi = (period?: string) =>
 export const getMessagesApi = (params: LotteryMessagePageParams) =>
   request.get<PageResult<LotteryMessageRow[]>>({ url: `${base}/messages`, params })
 
-export const getMemberDetailsApi = (id: string) =>
-  request.get<Record<string, any>>({ url: `${base}/members/${id}/details` })
+export const getMemberDetailsApi = (id: string, timeType: number) =>
+  request.get<Record<string, any>>({
+    url: `${base}/members/${id}/details`,
+    params: { timeType }
+  })
 
 export const getMemberLinksApi = (id: string) =>
   request.get<Record<string, string>>({ url: `${base}/members/${id}/links` })
@@ -180,9 +183,6 @@ export const clearAllMemberFlowsApi = (password: string) =>
 
 export const clearMemberApi = (id: string, password: string) =>
   request.post({ url: `${base}/members/${id}/clear`, data: { password } })
-
-export const getMemberDeletionCheckApi = (id: string) =>
-  request.get<Record<string, any>>({ url: `${base}/members/${id}/deletion-check` })
 
 export const deleteMemberApi = (id: string, password: string) =>
   request.delete({ url: `${base}/members/${id}`, data: { password } })

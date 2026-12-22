@@ -8,7 +8,6 @@ import java.math.BigDecimal;
 
 import static com.hnz.luck5.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.MARKET_ACCOUNT_NOT_READY;
-import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.MARKET_BALANCE_NOT_ENOUGH;
 
 /** Performs a read-only, real-time balance check before an external-market order can be created. */
 @Service
@@ -29,7 +28,28 @@ public class LotteryMarketBalanceService {
             throw exception(MARKET_ACCOUNT_NOT_READY);
         }
         if (balance.compareTo(requiredAmount) < 0) {
-            throw exception(MARKET_BALANCE_NOT_ENOUGH);
+            throw new InsufficientBalanceException(balance, requiredAmount);
+        }
+    }
+
+    /** Carries the exact read-only market snapshot into the player-facing rejection without a second read. */
+    public static final class InsufficientBalanceException extends RuntimeException {
+
+        private final BigDecimal availableBalance;
+        private final BigDecimal requiredAmount;
+
+        public InsufficientBalanceException(BigDecimal availableBalance, BigDecimal requiredAmount) {
+            super("External market balance is insufficient");
+            this.availableBalance = availableBalance;
+            this.requiredAmount = requiredAmount;
+        }
+
+        public BigDecimal getAvailableBalance() {
+            return availableBalance;
+        }
+
+        public BigDecimal getRequiredAmount() {
+            return requiredAmount;
         }
     }
 }

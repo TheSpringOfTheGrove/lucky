@@ -102,12 +102,10 @@ public class LotteryMemberDeletionGuard {
         DataPermissionUtils.executeIgnore(() -> autoProxyExecutionMapper.update(null,
                 new LambdaUpdateWrapper<AutoProxyExecutionDO>().eq(AutoProxyExecutionDO::getUserId, userId)
                         .eq(AutoProxyExecutionDO::getMemberId, member.getId())
-                        .eq(AutoProxyExecutionDO::getStatus, "SCHEDULED")
+                        .in(AutoProxyExecutionDO::getStatus, "SCHEDULED", "RUNNING")
                         .set(AutoProxyExecutionDO::getStatus, "SKIPPED")
                         .set(AutoProxyExecutionDO::getError, "会员已删除")
                         .set(AutoProxyExecutionDO::getCompletedAt, now)));
-        memberMapper.update(null, new LambdaUpdateWrapper<MemberDO>().eq(MemberDO::getUserId, userId)
-                .eq(MemberDO::getId, member.getId()).set(MemberDO::getAutoBetEnabled, false));
     }
 
     public OwnerDeletionCheck checkOwner(Long userId) {

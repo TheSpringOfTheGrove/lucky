@@ -26,7 +26,6 @@ import {
   getDefaultRebateRatesApi,
   getRebateMembersApi,
   getMemberDetailsApi,
-  getMemberDeletionCheckApi,
   getMemberLinksApi,
   rotateMemberLinkApi,
   markMessageApi,
@@ -414,19 +413,11 @@ const useLucky5StoreBase = defineStore('lucky5', {
         return false
       }
     },
-    async getMemberDetails(id: string) {
+    async getMemberDetails(id: string, timeType: number) {
       try {
-        return await getMemberDetailsApi(id)
+        return await getMemberDetailsApi(id, timeType)
       } catch (error: any) {
         ElMessage.error(error?.message || '会员资料加载失败')
-        return null
-      }
-    },
-    async getMemberDeletionCheck(id: string) {
-      try {
-        return await getMemberDeletionCheckApi(id)
-      } catch (error: any) {
-        ElMessage.error(error?.message || '会员删除条件检查失败')
         return null
       }
     },

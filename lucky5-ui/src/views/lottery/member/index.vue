@@ -36,6 +36,10 @@ const linkQrs = ref<Record<string, string>>({})
 const linkMember = ref('')
 const detailsVisible = ref(false)
 const details = ref<any>(null)
+const detailsMemberId = ref('')
+const detailsTimeType = ref(1)
+const detailsLoading = ref(false)
+let detailsRequestId = 0
 const isMobile = useMediaQuery('(max-width: 768px)')
 const memberForm = reactive({
   id: '',
@@ -241,16 +245,6 @@ const submitProtectedMemberAction = async () => {
     } else if (type === 'clearMember' && row) {
       saved = await store.clearMember(row.id, clearPassword.value)
     } else if (type === 'deleteMember' && row) {
-      const check = await store.getMemberDeletionCheck(row.id)
-      if (!check) return
-      if (!check.allowed) {
-        clearAllVisible.value = false
-        await ElMessageBox.alert((check.reasons || []).join('；'), `暂不能删除 ${row.name}`, {
-          type: 'warning',
-          confirmButtonText: '知道了'
-        })
-        return
-      }
       saved = await store.deleteMember(row.id, clearPassword.value)
     }
     if (saved) clearAllVisible.value = false
@@ -315,12 +309,40 @@ const copy = async (value: string) => {
   }
 }
 
-const openDetails = async (row: any) => {
-  const data = await store.getMemberDetails(row.id)
+const refreshMemberDetails = async () => {
+  const memberId = detailsMemberId.value
+  if (!memberId) return null
+  const selectedTimeType = detailsTimeType.value
+  const requestId = ++detailsRequestId
+  detailsLoading.value = true
+  const data = await store.getMemberDetails(memberId, selectedTimeType)
+  if (requestId !== detailsRequestId || selectedTimeType !== detailsTimeType.value) return null
+  detailsLoading.value = false
   if (!data) return
   details.value = data
+  return data
+}
+
+const openDetails = async (row: any) => {
+  detailsRequestId += 1
+  detailsMemberId.value = row.id
+  detailsTimeType.value = 1
+  const data = await refreshMemberDetails()
+  if (!data) return
   detailsVisible.value = true
 }
+
+watch(detailsTimeType, () => {
+  if (detailsVisible.value && detailsMemberId.value) void refreshMemberDetails()
+})
+
+watch(detailsVisible, (visible) => {
+  if (visible) return
+  detailsRequestId += 1
+  detailsLoading.value = false
+  detailsMemberId.value = ''
+  details.value = null
+})
 
 const avatarColor = (avatar: number) =>
   ['#30bbbb', '#3d9970', '#e89500', '#dd3224', '#337ab7', '#7a5ea8'][(Number(avatar || 1) - 1) % 6]
@@ -712,7 +734,7 @@ onBeforeUnmount(stopMemberRefresh)
         v-if="protectedMemberAction?.type === 'clearAll'"
         class="member-clear-data-dialog__warning"
       >
-        清理历史流水会一并删除往期未结算的普通订单，会员积分不变。
+        清理后投分和盈亏从当前时间重新统计，历史未结算订单仍会正常派奖，会员当前积分不变。
       </p>
       <label
         v-if="protectedMemberAction?.type === 'clearAll'"
@@ -777,6 +799,18 @@ onBeforeUnmount(stopMemberRefresh)
       width="860px"
       class="lucky-dialog member-details-dialog"
     >
+      <div class="member-details-range">
+        <label for="member-details-range-select">统计范围</label>
+        <select
+          id="member-details-range-select"
+          v-model.number="detailsTimeType"
+          :disabled="detailsLoading"
+        >
+          <option :value="1">今日</option>
+          <option :value="2">昨日</option>
+          <option :value="3">本周</option>
+        </select>
+      </div>
       <el-descriptions v-if="details" :column="isMobile ? 1 : 3" border class="mb-16px">
         <el-descriptions-item label="积分">{{ details.balance }}</el-descriptions-item>
         <el-descriptions-item label="投分">{{ details.totalBet }}</el-descriptions-item>
@@ -784,6 +818,7 @@ onBeforeUnmount(stopMemberRefresh)
       </el-descriptions>
       <h3 class="member-detail-title">上下分记录</h3>
       <PaginatedTable
+        :key="`member-amounts-${detailsTimeType}`"
         :data="details?.amountRecords || []"
         :default-page-size="10"
         border
@@ -807,7 +842,15 @@ onBeforeUnmount(stopMemberRefresh)
         <el-table-column prop="createdAt" label="时间" min-width="180" />
       </PaginatedTable>
       <h3 class="member-detail-title">订单记录</h3>
-      <PaginatedTable :data="details?.orders || []" :default-page-size="10" border max-height="260" show-summary :summary-method="legacyFooterHeaders">
+      <PaginatedTable
+        :key="`member-orders-${detailsTimeType}`"
+        :data="details?.orders || []"
+        :default-page-size="10"
+        border
+        max-height="260"
+        show-summary
+        :summary-method="legacyFooterHeaders"
+      >
         <template #mobile="{ row }">
           <div class="lucky-mobile-card__title">
             <span>{{ row.period }}</span>
@@ -1205,5 +1248,35 @@ onBeforeUnmount(stopMemberRefresh)
 .member-detail-title {
   margin: 16px 0 8px;
   font-size: 15px;
+}
+
+.member-details-range {
+  display: grid;
+  margin-bottom: 16px;
+  grid-template-columns: max-content minmax(0, 220px);
+  gap: 10px;
+  align-items: center;
+}
+
+.member-details-range label {
+  font-weight: 600;
+}
+
+.member-details-range select {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--el-text-color-regular);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+}
+
+@media (width <= 560px) {
+  .member-details-range {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
 }
 </style>

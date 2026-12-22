@@ -41,7 +41,7 @@ const saveIntegration = async () => {
 }
 
 const syncMarketNotice =
-  '网盘卡顿正常掉单，如果网盘卡死情况下可能有机器人按照网盘不按情况，自行决定是否开启，此模式只在网盘卡时候使用，网盘正常时不要使用'
+  '同步网盘模式打开，可最大程度避免网盘卡顿造成网盘接单机器人不接单情况，机器回复信息时间和网盘实际接单时间一致，但网盘卡顿时候回复信息会比较慢'
 const wangkaMarketNotice =
   '网盘卡顿正常接单，如果网盘卡死情况下可能有机器人照按网盘不按情况，自行决定是否开启，此模式只在网盘卡时候使用，网盘正常时不要使用'
 const marketModeNotices: Partial<Record<SwitchKey, string>> = {

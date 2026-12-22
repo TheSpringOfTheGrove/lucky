@@ -1,13 +1,11 @@
 package com.hnz.luck5.module.lottery.service;
 
-import com.hnz.luck5.framework.common.exception.ServiceException;
 import com.hnz.luck5.module.lottery.dal.dataobject.LotteryConfigDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
-import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.MARKET_BALANCE_NOT_ENOUGH;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.*;
@@ -34,9 +32,12 @@ class LotteryMarketBalanceServiceTest {
         when(marketClient.readBalance(any())).thenReturn(snapshot("8.99"));
 
         assertThatThrownBy(() -> service.requireSufficient(config, new BigDecimal("9.00")))
-                .isInstanceOfSatisfying(ServiceException.class,
-                        ex -> org.assertj.core.api.Assertions.assertThat(ex.getCode())
-                                .isEqualTo(MARKET_BALANCE_NOT_ENOUGH.getCode()));
+                .isInstanceOfSatisfying(LotteryMarketBalanceService.InsufficientBalanceException.class, ex -> {
+                    org.assertj.core.api.Assertions.assertThat(ex.getAvailableBalance())
+                            .isEqualByComparingTo("8.99");
+                    org.assertj.core.api.Assertions.assertThat(ex.getRequiredAmount())
+                            .isEqualByComparingTo("9.00");
+                });
     }
 
     @Test

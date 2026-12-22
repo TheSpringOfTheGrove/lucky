@@ -147,11 +147,12 @@ class LotteryRobotReplyTemplateTest {
                 new BigDecimal("131")))
                 .isEqualTo("@露露\n【房源不足】\n654倒二定各10\n【此需】：360\n【您目前】：131")
                 .doesNotContain("盘口", "外盘");
-        assertThat(template.marketBalanceNotEnough("露露", "20261220194", "654倒二定各10",
-                new BigDecimal("131")))
-                .isEqualTo("@露露\n[挂牌时间]194\n654倒二定各10\n【交课本失败】"
-                        + "\n————————————\n【面积】：131.00"
-                        + "\n网pan网站出错，稍后重试，请跟网pan反馈")
+        assertThat(template.marketBalanceNotEnough("露露", new BigDecimal("2823.7"),
+                new BigDecimal("986.1")))
+                .isEqualTo("@露露\n【交课本失败】"
+                        + "\n————————————\n【面积】：2823.7"
+                        + "\n会员可用余额不足，剩余可用余额"
+                        + "\n=986.1，本次共投=2823.7")
                 .doesNotContain("盘口", "外盘");
         assertThat(template.duplicateBetTooSoon("好心情"))
                 .isEqualTo("@好心情\n相同号码间隔10秒再发");
