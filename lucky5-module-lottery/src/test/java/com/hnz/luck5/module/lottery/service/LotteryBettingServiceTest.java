@@ -1614,6 +1614,19 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsGroupedPositionSumsAfterLeadingPositionPools() {
+        String command = "含12345千072156398百023156789十017345689"
+                + "千百十尾合012345689千百十合012345689百十个合123456780"
+                + "二数合5234三数合98765除对数38取值10-28四定各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(3_452)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
+    }
+
+    @Test
     void rejectsReferenceRoomMalformedStructuralTokens() {
         List<String> malformed = List.of(
                 "1680各003",
