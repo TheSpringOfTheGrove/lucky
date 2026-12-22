@@ -157,7 +157,7 @@ public class LotteryController {
     @GetMapping("/members/{id}/details")
     @PreAuthorize("@ss.hasPermission('lottery:member:manage')")
     public CommonResult<Map<String, Object>> getMemberDetails(@PathVariable String id,
-                                                               @RequestParam(defaultValue = "1") Integer timeType) {
+                                                               @RequestParam(defaultValue = "0") Integer timeType) {
         return success(lotteryService.getMemberDetails(id, timeType));
     }
 

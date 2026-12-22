@@ -1353,14 +1353,15 @@ public class LotteryServiceImpl implements LotteryService {
     public Map<String, Object> getMemberDetails(String id, Integer timeType) {
         MemberDO member = requireMember(id);
         boolean autoProxy = isAutoProxy(member);
-        int normalizedTimeType = timeType != null && Set.of(1, 2, 3).contains(timeType) ? timeType : 1;
+        int normalizedTimeType = timeType != null && Set.of(0, 1, 2, 3).contains(timeType) ? timeType : 0;
         HistoryRange requestedRange = memberStatisticsRange(normalizedTimeType);
         LocalDateTime rangeStart = requestedRange.start();
-        if (member.getFlowClearedAt() != null && member.getFlowClearedAt().isAfter(rangeStart)) {
+        if (member.getFlowClearedAt() != null
+                && (rangeStart == null || member.getFlowClearedAt().isAfter(rangeStart))) {
             rangeStart = member.getFlowClearedAt();
         }
         LocalDateTime rangeEnd = requestedRange.end();
-        boolean emptyRange = !rangeStart.isBefore(rangeEnd);
+        boolean emptyRange = rangeStart != null && rangeEnd != null && !rangeStart.isBefore(rangeEnd);
 
         List<AmountRecordDO> amounts = autoProxy || emptyRange ? List.of()
                 : amountRecordMapper.selectList(new LambdaQueryWrapper<AmountRecordDO>()
@@ -1368,8 +1369,8 @@ public class LotteryServiceImpl implements LotteryService {
                         .eq(AmountRecordDO::getMemberId, id)
                         .and(query -> query.isNull(AmountRecordDO::getRecordSource)
                                 .or().ne(AmountRecordDO::getRecordSource, TYPE_AUTO_PROXY))
-                        .ge(AmountRecordDO::getCreateTime, rangeStart)
-                        .lt(AmountRecordDO::getCreateTime, rangeEnd)
+                        .ge(rangeStart != null, AmountRecordDO::getCreateTime, rangeStart)
+                        .lt(rangeEnd != null, AmountRecordDO::getCreateTime, rangeEnd)
                         .orderByDesc(AmountRecordDO::getCreateTime));
         List<OrderDO> orders = autoProxy || emptyRange ? List.of()
                 : orderMapper.selectList(new LambdaQueryWrapper<OrderDO>()
@@ -1377,15 +1378,15 @@ public class LotteryServiceImpl implements LotteryService {
                         .eq(OrderDO::getMemberId, id)
                         .and(query -> query.isNull(OrderDO::getOrderType)
                                 .or().ne(OrderDO::getOrderType, TYPE_AUTO_PROXY))
-                        .ge(OrderDO::getCreateTime, rangeStart)
-                        .lt(OrderDO::getCreateTime, rangeEnd)
+                        .ge(rangeStart != null, OrderDO::getCreateTime, rangeStart)
+                        .lt(rangeEnd != null, OrderDO::getCreateTime, rangeEnd)
                         .orderByDesc(OrderDO::getCreateTime));
         List<BalanceLedgerDO> ledgers = autoProxy || emptyRange ? List.of()
                 : balanceLedgerMapper.selectList(new LambdaQueryWrapper<BalanceLedgerDO>()
                         .eq(BalanceLedgerDO::getUserId, member.getUserId())
                         .eq(BalanceLedgerDO::getMemberId, id)
-                        .ge(BalanceLedgerDO::getCreateTime, rangeStart)
-                        .lt(BalanceLedgerDO::getCreateTime, rangeEnd)
+                        .ge(rangeStart != null, BalanceLedgerDO::getCreateTime, rangeStart)
+                        .lt(rangeEnd != null, BalanceLedgerDO::getCreateTime, rangeEnd)
                         .orderByDesc(BalanceLedgerDO::getCreateTime).last("LIMIT 100"));
 
         BigDecimal rangeTotalBet = money(orders.stream()

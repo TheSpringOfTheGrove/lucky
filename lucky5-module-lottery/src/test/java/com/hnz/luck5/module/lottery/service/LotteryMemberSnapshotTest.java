@@ -189,4 +189,25 @@ class LotteryMemberSnapshotTest {
         assertThat((List<?>) result.get("amountRecords")).hasSize(1);
         assertThat((List<?>) result.get("orders")).hasSize(1);
     }
+
+    @Test
+    void memberDetailsSupportAllHistoryAsDefaultRange() {
+        MemberDO member = new MemberDO();
+        member.setId("M-5");
+        member.setUserId(1L);
+        member.setName("全部玩家");
+        member.setBalance(new BigDecimal("500.00"));
+        member.setMemberType("REAL");
+        when(memberMapper.selectById("M-5")).thenReturn(member);
+        when(amountRecordMapper.selectList(any())).thenReturn(List.of());
+        when(orderMapper.selectList(any())).thenReturn(List.of());
+        when(balanceLedgerMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> result = service.getMemberDetails("M-5", 0);
+
+        assertThat(result.get("timeType")).isEqualTo(0);
+        assertThat(result.get("balance")).isEqualTo(new BigDecimal("500.00"));
+        assertThat(result.get("totalBet")).isEqualTo(new BigDecimal("0.00"));
+        assertThat(result.get("profitLoss")).isEqualTo(new BigDecimal("0.00"));
+    }
 }

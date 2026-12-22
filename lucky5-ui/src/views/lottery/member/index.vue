@@ -37,7 +37,7 @@ const linkMember = ref('')
 const detailsVisible = ref(false)
 const details = ref<any>(null)
 const detailsMemberId = ref('')
-const detailsTimeType = ref(1)
+const detailsTimeType = ref(0)
 const detailsLoading = ref(false)
 let detailsRequestId = 0
 const isMobile = useMediaQuery('(max-width: 768px)')
@@ -326,7 +326,7 @@ const refreshMemberDetails = async () => {
 const openDetails = async (row: any) => {
   detailsRequestId += 1
   detailsMemberId.value = row.id
-  detailsTimeType.value = 1
+  detailsTimeType.value = 0
   const data = await refreshMemberDetails()
   if (!data) return
   detailsVisible.value = true
@@ -806,6 +806,7 @@ onBeforeUnmount(stopMemberRefresh)
           v-model.number="detailsTimeType"
           :disabled="detailsLoading"
         >
+          <option :value="0">全部</option>
           <option :value="1">今日</option>
           <option :value="2">昨日</option>
           <option :value="3">本周</option>
