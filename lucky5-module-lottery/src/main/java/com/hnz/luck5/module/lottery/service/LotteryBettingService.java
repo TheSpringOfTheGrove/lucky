@@ -1221,7 +1221,19 @@ public class LotteryBettingService {
             }
         }
         String base = expression.split("。")[0].split("(?:除|含|取|上奖)")[0];
-        Map<Integer, Set<Character>> groups = extractPositionGroups(base);
+        Map<Integer, Set<Character>> leadingGroups = extractPositionGroups(base);
+        Map<Integer, Set<Character>> groups;
+        if (leadingGroups.isEmpty()) {
+            // Some legacy commands put a global filter before the position pools, for example
+            // “含12345千...百...十...四定”.  Splitting at 含/取/除 leaves an empty base and used to
+            // expand all four positions as 0-9, silently ignoring the later explicit pools.  Scan
+            // complete label+digit clauses instead; position-sum clauses contain 合 before their
+            // digits and therefore cannot be mistaken for a base pool.  Explicit 取/除 position
+            // filters remain filters and are deliberately skipped here.
+            groups = extractUnscopedPositionGroups(expression);
+        } else {
+            groups = leadingGroups;
+        }
         if (groups.isEmpty() && explicitFixedCount(expression) != null) {
             return fullFixedSpace(count);
         }
@@ -1251,6 +1263,20 @@ public class LotteryBettingService {
             Map<Integer, Set<Character>> all = new HashMap<>(groups);
             for (Integer position : open) all.put(position, new LinkedHashSet<>(DIGITS.chars().mapToObj(v -> (char) v).toList()));
             expandCartesian(new ArrayList<>(all.keySet().stream().sorted().toList()), all, 0, "XXXX".toCharArray(), result);
+        }
+        return result;
+    }
+
+    private Map<Integer, Set<Character>> extractUnscopedPositionGroups(String expression) {
+        Map<Integer, Set<Character>> result = new HashMap<>();
+        Matcher matcher = Pattern.compile("(?:(?:头|千|百|十|尾|个)+[0-9]+)+").matcher(expression);
+        while (matcher.find()) {
+            if (matcher.start() > 0) {
+                char action = expression.charAt(matcher.start() - 1);
+                if (action == '取' || action == '除') continue;
+            }
+            extractPositionGroups(matcher.group()).forEach((position, digits) ->
+                    result.computeIfAbsent(position, ignored -> new LinkedHashSet<>()).addAll(digits));
         }
         return result;
     }
