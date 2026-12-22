@@ -404,7 +404,11 @@ public class LotteryBettingService {
         boolean leadingJunkBeforePositionAction = Pattern.compile("^[0-9]+(?:取|除)(?:头|千|百|十|尾|个|五)")
                 .matcher(content).find();
         boolean malformedRepeat = content.contains("二重");
-        boolean missingReverseMode = Pattern.compile("倒[一二三四两](?!定)").matcher(content).find();
+        // A full-reverse base may be followed immediately by a number-sum filter, for example
+        // "...四定全倒两数合468". Do not mistake the leading 两/二/三/四 of that filter for an
+        // incomplete reverse play token such as "倒两".
+        boolean missingReverseMode = Pattern.compile("倒(?:一(?!定)|[二三四两](?!定|数合))")
+                .matcher(content).find();
         boolean modeWithoutBase = Pattern.compile("^[二三四]定(?:各|=)").matcher(content).find();
         boolean modeBeforeBareNumberPool = Pattern.compile("^[二三四]定[0-9]+(?:各|=)")
                 .matcher(content).find();

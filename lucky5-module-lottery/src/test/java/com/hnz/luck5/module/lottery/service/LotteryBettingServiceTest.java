@@ -1560,6 +1560,18 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsModeBeforeFullReversePoolWithCompoundFilters() {
+        String command = "00112233445566778899四定全倒两数合468含1368"
+                + "除对数05除大大大小除四兄弟取值9值27各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(5_856)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                });
+    }
+
+    @Test
     void matchesReferenceFourNumberSumsAndGroupedPositionExclusions() {
         String fourNumberSum = "千123408976百0243567891十0324568971个0245376981两数合132"
                 + "百个合127364905三数合1357四数合207358164取值7值28含147852"
