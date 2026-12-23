@@ -129,6 +129,19 @@ const detailRowClassName = ({ row }: { row: any }) => {
   return ''
 }
 
+const isCurrentNumberPlay = (row: any) => String(row?.play || '').endsWith('字现')
+
+const detailSelection = (row: any) => {
+  const selection = String(row?.displaySelection || row?.selection || '')
+  return isCurrentNumberPlay(row) ? selection.replace(/x/gi, '').replace(/现$/u, '') : selection
+}
+
+const detailResultText = (row: any) => {
+  if (row?.won === true) return '中奖'
+  if (row?.won === false) return '未中奖'
+  return '待开奖'
+}
+
 type OrderStatusTagType = 'primary' | 'success' | 'warning' | 'info' | 'danger'
 
 const statusTagType = (status: string): OrderStatusTagType => {
@@ -395,19 +408,39 @@ const cancelOrder = async (row: any) => {
         :summary-method="legacyFooterHeaders"
       >
         <el-table-column prop="play" label="玩法" :min-width="isMobile ? 72 : 100" />
-        <el-table-column prop="selection" label="选项" :min-width="isMobile ? 74 : 90" />
+        <el-table-column prop="selection" label="选项" :min-width="isMobile ? 74 : 90">
+          <template #default="scope">
+            <span>{{ detailSelection(scope.row) }}</span
+            ><span v-if="isCurrentNumberPlay(scope.row)" class="order-detail-current-suffix"
+              >现</span
+            >
+          </template>
+        </el-table-column>
         <el-table-column prop="amount" label="金额" :min-width="isMobile ? 56 : 90" />
         <el-table-column v-if="!isMobile" prop="odds" label="赔率" min-width="90" />
-        <el-table-column label="结果" :min-width="isMobile ? 76 : 90">
+        <el-table-column :min-width="isMobile ? 42 : 90">
+          <template #header>
+            <span :class="{ 'order-detail-vertical-text': isMobile }">结果</span>
+          </template>
           <template #default="scope">
-            <el-tag v-if="scope.row.won === true" type="danger" effect="dark">中奖</el-tag>
+            <span
+              v-if="isMobile"
+              class="order-detail-result order-detail-vertical-text"
+              :class="{
+                'order-detail-result--won': scope.row.won === true,
+                'order-detail-result--lost': scope.row.won === false
+              }"
+            >
+              {{ detailResultText(scope.row) }}
+            </span>
+            <el-tag v-else-if="scope.row.won === true" type="danger" effect="dark">中奖</el-tag>
             <el-tag v-else-if="scope.row.won === false" type="success" effect="plain"
               >未中奖</el-tag
             >
             <el-tag v-else type="info" effect="plain">待开奖</el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="!isMobile" prop="payout" label="派彩" min-width="90" />
+        <el-table-column prop="payout" label="派彩" :min-width="isMobile ? 62 : 90" />
       </LegacyTable>
       <div class="order-pagination order-detail-pagination">
         <span>显示第 {{ detailStartRow }} 到 {{ detailEndRow }} 条，共 {{ detailTotal }} 条</span>
@@ -573,6 +606,22 @@ const cancelOrder = async (row: any) => {
   gap: 8px;
 }
 
+.order-detail-current-suffix {
+  color: var(--el-color-danger);
+}
+
+.order-detail-result {
+  font-weight: 600;
+}
+
+.order-detail-result--won {
+  color: var(--el-color-danger);
+}
+
+.order-detail-result--lost {
+  color: var(--el-color-success);
+}
+
 :deep(.el-table__body tr.order-detail-row--won > td.el-table__cell) {
   background: var(--el-color-danger-light-9);
 }
@@ -671,6 +720,14 @@ const cancelOrder = async (row: any) => {
 
   :deep(.order-detail-dialog .el-table .cell) {
     padding: 0 6px;
+  }
+
+  .order-detail-vertical-text {
+    display: inline-block;
+    line-height: 1.15;
+    text-orientation: upright;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
   }
 }
 </style>
