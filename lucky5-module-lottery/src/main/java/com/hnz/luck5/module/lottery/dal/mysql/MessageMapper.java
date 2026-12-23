@@ -23,11 +23,11 @@ public interface MessageMapper extends BaseMapperX<MessageDO> {
             WHERE m.tenant_id = #{tenantId} AND m.user_id = #{userId} AND m.deleted = 0
               <if test="period != null">AND m.period LIKE CONCAT('%', #{period}, '%')</if>
               AND (
-                (row_kind.kind = 0 AND (TRIM(m.reply) &lt;&gt; '' OR m.command_type IN ('DRAW', 'DRAW_RESULT', 'LOTTERY_RESULT'))
+                (row_kind.kind = 0 AND m.display_robot = 1
                   <if test="content != null">AND LOCATE(LOWER(#{content}), LOWER(m.reply)) &gt; 0</if>
                   <if test="nickname != null and !nicknameCanMatchRobot">AND LOCATE(LOWER(#{nickname}), LOWER(m.member)) &gt; 0</if>)
                 OR
-                (row_kind.kind = 1 AND TRIM(m.content) &lt;&gt; '' AND m.command_type NOT IN ('DRAW', 'DRAW_RESULT', 'LOTTERY_RESULT')
+                (row_kind.kind = 1 AND m.display_member = 1
                   <if test="content != null">AND LOCATE(LOWER(#{content}), LOWER(m.content)) &gt; 0</if>
                   <if test="nickname != null">AND LOCATE(LOWER(#{nickname}), LOWER(m.member)) &gt; 0</if>)
               )
@@ -47,13 +47,13 @@ public interface MessageMapper extends BaseMapperX<MessageDO> {
             <script>
             SELECT COALESCE(SUM(
               (
-                (TRIM(m.reply) &lt;&gt; '' OR m.command_type IN ('DRAW', 'DRAW_RESULT', 'LOTTERY_RESULT'))
+                m.display_robot = 1
                 <if test="content != null">AND LOCATE(LOWER(#{content}), LOWER(m.reply)) &gt; 0</if>
                 <if test="nickname != null and !nicknameCanMatchRobot">AND LOCATE(LOWER(#{nickname}), LOWER(m.member)) &gt; 0</if>
               )
               +
               (
-                TRIM(m.content) &lt;&gt; '' AND m.command_type NOT IN ('DRAW', 'DRAW_RESULT', 'LOTTERY_RESULT')
+                m.display_member = 1
                 <if test="content != null">AND LOCATE(LOWER(#{content}), LOWER(m.content)) &gt; 0</if>
                 <if test="nickname != null">AND LOCATE(LOWER(#{nickname}), LOWER(m.member)) &gt; 0</if>
               )

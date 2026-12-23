@@ -299,6 +299,7 @@ CREATE TABLE IF NOT EXISTS `lucky5_order` (
   PRIMARY KEY (`id`), UNIQUE KEY `uk_lucky5_order_sequence` (`tenant_id`,`user_id`,`period`,`period_sequence`),
   KEY `idx_lucky5_order_period` (`tenant_id`,`user_id`,`period`,`status`), KEY `idx_lucky5_order_member` (`tenant_id`,`user_id`,`member_id`),
   KEY `idx_lucky5_order_member_time` (`tenant_id`,`user_id`,`member_id`,`create_time`),
+  KEY `idx_lucky5_order_recent` (`tenant_id`,`user_id`,`deleted`,`create_time`,`id`),
   KEY `idx_lucky5_order_rebate_recent` (`tenant_id`,`user_id`,`deleted`,`status`,`order_type`,`create_time`,`id`),
   KEY `idx_lucky5_order_period_summary` (`tenant_id`,`user_id`,`period`,`deleted`,`create_time`,`id`),
   KEY `idx_lucky5_order_follow` (`tenant_id`,`user_id`,`follow_id`,`period`)
@@ -326,6 +327,10 @@ PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lu
 SET @lucky5_ddl = IF(
   (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND index_name='idx_lucky5_order_follow')=0,
   'ALTER TABLE `lucky5_order` ADD KEY `idx_lucky5_order_follow` (`tenant_id`,`user_id`,`follow_id`,`period`)', 'SELECT 1');
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND index_name='idx_lucky5_order_recent')=0,
+  'ALTER TABLE `lucky5_order` ADD KEY `idx_lucky5_order_recent` (`tenant_id`,`user_id`,`deleted`,`create_time`,`id`)', 'SELECT 1');
 PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
 SET @lucky5_ddl = IF(
   (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='lucky5_order' AND index_name='idx_lucky5_order_rebate_recent')=0,
@@ -535,6 +540,12 @@ CREATE TABLE IF NOT EXISTS `lucky5_message` (
   `error` varchar(1000) NOT NULL DEFAULT '', `command_type` varchar(50) NOT NULL DEFAULT '',
   `message_type` varchar(30) NOT NULL DEFAULT 'PLAYER', `reply` mediumtext NOT NULL,
   `draw_image` mediumtext NULL,
+  `display_robot` tinyint GENERATED ALWAYS AS (
+    IF(CHAR_LENGTH(TRIM(`reply`)) > 0 OR `command_type` IN ('DRAW','DRAW_RESULT','LOTTERY_RESULT'), 1, 0)
+  ) VIRTUAL,
+  `display_member` tinyint GENERATED ALWAYS AS (
+    IF(CHAR_LENGTH(TRIM(`content`)) > 0 AND `command_type` NOT IN ('DRAW','DRAW_RESULT','LOTTERY_RESULT'), 1, 0)
+  ) VIRTUAL,
   `processed_at` datetime NULL,
   `creator` varchar(64) DEFAULT '', `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) DEFAULT '', `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -542,11 +553,34 @@ CREATE TABLE IF NOT EXISTS `lucky5_message` (
   PRIMARY KEY (`id`), UNIQUE KEY `uk_lucky5_message_legacy` (`tenant_id`,`user_id`,`legacy_id`),
   UNIQUE KEY `uk_lucky5_message_external` (`tenant_id`,`user_id`,`external_id`), KEY `idx_lucky5_message_time` (`tenant_id`,`user_id`,`channel`,`create_time`),
   KEY `idx_lucky5_message_display_page` (`tenant_id`,`user_id`,`deleted`,`create_time`,`id`),
+  KEY `idx_lucky5_message_display_count` (`tenant_id`,`user_id`,`deleted`,`display_robot`,`display_member`,`period`),
   KEY `idx_lucky5_message_order` (`tenant_id`,`user_id`,`order_id`,`deleted`),
   KEY `idx_lucky5_message_period_command` (`tenant_id`,`user_id`,`period`,`command_type`,`deleted`),
   KEY `idx_lucky5_message_member_time` (`tenant_id`,`user_id`,`member_id`,`channel`,`create_time`),
   KEY `idx_lucky5_message_legacy_member_time` (`tenant_id`,`user_id`,`member`,`channel`,`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Lucky5 消息';
+
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+   AND table_name='lucky5_message' AND column_name='display_robot')=0,
+  'ALTER TABLE `lucky5_message` ADD COLUMN `display_robot` tinyint GENERATED ALWAYS AS (IF(CHAR_LENGTH(TRIM(`reply`)) > 0 OR `command_type` IN (''DRAW'',''DRAW_RESULT'',''LOTTERY_RESULT''), 1, 0)) VIRTUAL AFTER `draw_image`',
+  'SELECT 1'
+);
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+   AND table_name='lucky5_message' AND column_name='display_member')=0,
+  'ALTER TABLE `lucky5_message` ADD COLUMN `display_member` tinyint GENERATED ALWAYS AS (IF(CHAR_LENGTH(TRIM(`content`)) > 0 AND `command_type` NOT IN (''DRAW'',''DRAW_RESULT'',''LOTTERY_RESULT''), 1, 0)) VIRTUAL AFTER `display_robot`',
+  'SELECT 1'
+);
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
+SET @lucky5_ddl = IF(
+  (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE()
+   AND table_name='lucky5_message' AND index_name='idx_lucky5_message_display_count')=0,
+  'ALTER TABLE `lucky5_message` ADD KEY `idx_lucky5_message_display_count` (`tenant_id`,`user_id`,`deleted`,`display_robot`,`display_member`,`period`)',
+  'SELECT 1'
+);
+PREPARE lucky5_stmt FROM @lucky5_ddl; EXECUTE lucky5_stmt; DEALLOCATE PREPARE lucky5_stmt;
 
 -- A formal draw must remain part of the room timeline. Backfill one idempotent robot event for each settled draw
 -- so historical room loading can render the same draw card after a refresh.

@@ -213,9 +213,11 @@ class LotteryMessageQueryTest {
         String pageSql = configuration.getMappedStatement(MessageMapper.class.getName() + ".selectDisplayPage")
                 .getBoundSql(params).getSql();
         assertThat(countSql).contains("COALESCE(SUM", "m.tenant_id = ?", "m.user_id = ?",
+                "m.display_robot = 1", "m.display_member = 1",
                 "LOCATE(LOWER(?), LOWER(m.reply))")
                 .doesNotContain("row_kind", "UNION ALL");
-        assertThat(pageSql).contains("STRAIGHT_JOIN", "ORDER BY m.create_time DESC, m.id DESC, row_kind.kind ASC",
+        assertThat(pageSql).contains("STRAIGHT_JOIN", "m.display_robot = 1", "m.display_member = 1",
+                "ORDER BY m.create_time DESC, m.id DESC, row_kind.kind ASC",
                 "LIMIT ? OFFSET ?");
     }
 
