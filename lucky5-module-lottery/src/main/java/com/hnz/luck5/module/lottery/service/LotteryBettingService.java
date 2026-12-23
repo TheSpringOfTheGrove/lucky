@@ -438,9 +438,17 @@ public class LotteryBettingService {
                 "^[0-9]{4}倒(?:各|=)\\.\\d+$")
                 .matcher(content).find();
         boolean bareSibling = Pattern.compile("(?:取|除)兄弟").matcher(content).find();
-        boolean sharedPositionPoolThenPositionFilter = Pattern.compile(
-                "^(?:头百十尾|千百十个)[0-9]+.*(?:取|除)(?:头|千|百|十|尾|个)[0-9]+")
-                .matcher(content).find();
+        Matcher sharedPositionPool = Pattern.compile("^(?:头百十尾|千百十个)[0-9]+")
+                .matcher(content);
+        Matcher laterPositionFilter = Pattern.compile("(?:取|除)(?:头|千|百|十|尾|个)[0-9]+")
+                .matcher(content);
+        boolean sharedPositionPoolThenPositionFilter = sharedPositionPool.find()
+                && laterPositionFilter.find(sharedPositionPool.end())
+                // A trailing position filter is valid once all sum filters have been declared. Keep
+                // rejecting the historically malformed word order that resumes position-sum clauses
+                // after a position filter, because that otherwise changes the filter branch silently.
+                && Pattern.compile("(?:头|千|百|十|尾|个){1,4}合[0-9]+")
+                .matcher(content.substring(laterPositionFilter.end())).find();
         boolean multiplePositionFiltersAfterContains = false;
         Matcher containsFilter = Pattern.compile("含[0-9]+").matcher(content);
         if (containsFilter.find()) {
@@ -893,6 +901,10 @@ public class LotteryBettingService {
                 Pattern.compile("^上奖[0-9]+"),
                 Pattern.compile("^(取|除)(?:千|百|十|个|五)(?:大|小|单|双)"),
                 Pattern.compile("^(取|除)(?:千|百|十|个|五)+[0-9]+"),
+                // A digit-before-position token that follows a leading shared position pool is a
+                // reference-room compatibility token. It is accepted but does not add another
+                // position constraint; see normalizeLegacyGrammar.
+                Pattern.compile("^(取|除)[0-9]+(?:千|百|十|个|五)"),
                 Pattern.compile("^(?:取|除)?(?:千|百|十|个|五)+合[0-9]+"),
                 Pattern.compile("^(?:两|二)数合[0-9]+"),
                 Pattern.compile("^三数合[0-9]+"),
@@ -1221,7 +1233,11 @@ public class LotteryBettingService {
             }
         }
         String base = expression.split("。")[0].split("(?:除|含|取|上奖)")[0];
-        Map<Integer, Set<Character>> leadingGroups = extractPositionGroups(base);
+        boolean startsWithPositionPool = Pattern.compile(
+                "^(?:(?:头|千|百|十|尾|个)+[0-9]+|[0-9]+(?:头|千|百|十|尾|个)+)")
+                .matcher(base).find();
+        Map<Integer, Set<Character>> leadingGroups = startsWithPositionPool
+                ? extractPositionGroups(base) : Map.of();
         Map<Integer, Set<Character>> groups;
         if (leadingGroups.isEmpty()) {
             // Some legacy commands put a global filter before the position pools, for example
@@ -1944,7 +1960,9 @@ public class LotteryBettingService {
     }
 
     private RotatedFixed extractRotatedFixed(String expression) {
-        Matcher modeFirstSinglePool = Pattern.compile("^([二三四])(?:字)?定(取|除)配([0-9]+)")
+        Matcher modeFirstSinglePool = Pattern.compile(
+                "^([二三四])(?:字)?定(取|除)?配([0-9]+)"
+                        + "(?=(?:两|二)数合|三数合|四数合|含|取|除|值|各|=|$)")
                 .matcher(expression);
         if (modeFirstSinglePool.find()) {
             int count = CHINESE_COUNT.get(modeFirstSinglePool.group(1).charAt(0));
@@ -2066,7 +2084,11 @@ public class LotteryBettingService {
         // the complete expression as a position pool can cross a filter boundary and misread text such
         // as "千百合012356789千百十个合..." as the pool "012356789千", incorrectly producing 一定位.
         String base = expression.split("。")[0].split("(?:除|含|取|上奖)")[0];
-        Set<Integer> positions = new LinkedHashSet<>(extractPositionGroups(base).keySet());
+        boolean startsWithPositionPool = Pattern.compile(
+                "^(?:(?:头|千|百|十|尾|个)+[0-9]+|[0-9]+(?:头|千|百|十|尾|个)+)")
+                .matcher(base).find();
+        Set<Integer> positions = startsWithPositionPool
+                ? new LinkedHashSet<>(extractPositionGroups(base).keySet()) : new LinkedHashSet<>();
         Matcher sums = Pattern.compile("((?:头|千|百|十|尾|个){1,4})合").matcher(expression);
         while (sums.find()) {
             positions.addAll(positionIndexes(sums.group(1)));
@@ -2232,8 +2254,15 @@ public class LotteryBettingService {
 
     private String normalizeLegacyGrammar(String value) {
         String normalized = normalizeHyphenatedOppositePairs(value)
-                .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
-                .replaceAll("(取|除)([0-9]+)(头|千|百|十|尾|个|五)", "$1$3$2")
+                .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2");
+        boolean leadingSharedPositionPool = Pattern.compile(
+                "^(?:头|千|百|十|尾|个|五){2,5}[0-9]+")
+                .matcher(normalized).find();
+        if (!leadingSharedPositionPool) {
+            normalized = normalized.replaceAll(
+                    "(取|除)([0-9]+)(头|千|百|十|尾|个|五)", "$1$3$2");
+        }
+        normalized = normalized
                 .replaceAll("除双(?![大小单双重])", "除双重")
                 .replaceAll("排(?!除)(?=\\d)", "排除")
                 .replace("除取", "取");
