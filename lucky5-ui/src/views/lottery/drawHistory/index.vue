@@ -109,7 +109,7 @@ onBeforeUnmount(stopAutoRefresh)
       <p>采集链接1状态: 状态正常</p>
       <p>采集链接2状态: 状态正常</p>
     </div>
-    <el-card v-loading="refreshing" class="legacy-list-box" shadow="never">
+    <el-card class="legacy-list-box" shadow="never">
       <el-button class="draw-history-add-button" @click="settleVisible = true">
         <Icon icon="fa:user-plus" :size="14" />
       </el-button>
@@ -121,7 +121,7 @@ onBeforeUnmount(stopAutoRefresh)
         </template>
         <div class="draw-history-filters">
           <el-input v-model="periodFilter" clearable placeholder="请输入期号" @keyup.enter="searchDrawHistory" />
-          <el-button type="primary" :loading="refreshing" @click="searchDrawHistory">搜索</el-button>
+          <el-button type="primary" @click="searchDrawHistory">搜索</el-button>
         </div>
       </el-popover>
       <div v-else class="draw-history-filters">
@@ -131,9 +131,7 @@ onBeforeUnmount(stopAutoRefresh)
           placeholder="请输入期号"
           @keyup.enter="searchDrawHistory"
         />
-        <el-button type="primary" :loading="refreshing" @click="searchDrawHistory"
-          >搜索</el-button
-        >
+        <el-button type="primary" @click="searchDrawHistory">搜索</el-button>
       </div>
       <div class="draw-history-table-length">
         <span>显示</span>

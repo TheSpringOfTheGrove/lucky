@@ -86,7 +86,7 @@ const totals = computed(() => ({
 <template>
   <div class="lucky-page lucky-legacy-content">
     <div class="history-heading">历史记录 <small>查询历史记录</small></div>
-    <el-card v-loading="refreshing" class="legacy-list-box" shadow="never">
+    <el-card class="legacy-list-box" shadow="never">
     <div class="history-summary">
         <p
           >总盈亏：{{ money(totals.profit) }}，总中奖：{{ money(totals.win) }}，总投分：{{
@@ -108,7 +108,7 @@ const totals = computed(() => ({
             <el-option label="昨天" :value="2" />
             <el-option label="本周" :value="3" />
           </el-select>
-          <el-button class="history-search-button" :loading="refreshing" @click="search">搜索</el-button>
+          <el-button class="history-search-button" @click="search">搜索</el-button>
         </div>
     </div>
       <div class="history-table-length">

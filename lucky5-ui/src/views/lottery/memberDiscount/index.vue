@@ -224,7 +224,6 @@ const saveBatch = async () => {
       </div>
       <LegacyTable
         :key="listVersion"
-        v-loading="store.rebateMembersRefreshing || store.saving"
         :data="rows"
         border
         class="rebate-table"

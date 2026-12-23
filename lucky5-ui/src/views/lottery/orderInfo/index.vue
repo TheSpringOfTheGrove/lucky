@@ -253,10 +253,10 @@ const cancelOrder = async (row: any) => {
       <div class="lucky-toolbar__filters order-info-toolbar__filters">
         <el-input v-model="nickname" clearable placeholder="昵称" />
         <el-input v-model="period" clearable placeholder="期数" />
-        <el-button class="order-search-button" :loading="refreshing" @click="search">搜索</el-button>
+        <el-button class="order-search-button" @click="search">搜索</el-button>
       </div>
     </div>
-    <el-card v-loading="refreshing" class="legacy-list-box" shadow="never">
+    <el-card class="legacy-list-box" shadow="never">
       <div class="order-table-length">
         <span>显示</span>
         <el-select v-model="pageSize" @change="changePageSize">
@@ -428,7 +428,6 @@ const cancelOrder = async (row: any) => {
         <div>{{ detailOrder.content }}</div>
       </div>
       <LegacyTable
-        v-loading="detailLoading"
         :data="detailItems"
         border
         max-height="420"

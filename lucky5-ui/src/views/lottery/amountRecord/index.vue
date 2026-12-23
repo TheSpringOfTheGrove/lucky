@@ -131,7 +131,7 @@ const audit = async (row: any, status: '已通过' | '已拒绝') => {
           <el-option label="昨天" :value="2" />
           <el-option label="本周" :value="3" />
         </el-select>
-        <el-button class="amount-record-search-button" :loading="refreshing" @click="page = 1; refreshAmountRecords()"
+        <el-button class="amount-record-search-button" @click="page = 1; refreshAmountRecords()"
           >搜索</el-button
         >
       </div>
