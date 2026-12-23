@@ -1627,6 +1627,70 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void matchesReferenceCountsForCompoundContainsAndBrotherFilters() {
+        String content = "四定两数合127三数合3456千百十个合1234567890除含7取两兄弟除三兄弟各0.1"
+                + "四定两数合127三数合3456千百十个合1234567890除含3取两兄弟除三兄弟各0.1"
+                + "四定两数合127三数合3456千百十个合1234567890除含6取两兄弟除三兄弟各0.1";
+
+        List<LotteryBettingService.ParsedCommand> commands = service.parseCommands(content, odds);
+
+        assertThat(commands).hasSize(3);
+        assertThat(commands.stream().mapToInt(command -> command.items().size()).sum()).isEqualTo(7_688);
+    }
+
+    @Test
+    void infersFourFixedForCompoundSumAndExcludedContainsFilters() {
+        String content = "两数合356三数合7890千百十个合1234567890除含7除三兄弟各0.1"
+                + "两数合356三数合7890千百十个合1234567890除含3除三兄弟各0.1"
+                + "两数合356三数合7890千百十个合1234567890除含6除三兄弟各0.1";
+
+        List<LotteryBettingService.ParsedCommand> commands = service.parseCommands(content, odds);
+
+        assertThat(commands).hasSize(3);
+        assertThat(commands.stream().mapToInt(command -> command.items().size()).sum()).isEqualTo(12_498);
+        assertThat(commands.stream().flatMap(command -> command.items().stream()))
+                .allSatisfy(item -> assertThat(item.play()).isEqualTo("四定位"));
+    }
+
+    @Test
+    void matchesReferenceCountForHeadBrotherAndAllLargeFilters() {
+        String command = "两数合127三数合3456千百十个合1234567890"
+                + "除1头取两兄弟除全大各0.3";
+
+        assertThat(service.parse(command, odds)).hasSize(4_667)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.3");
+                });
+    }
+
+    @Test
+    void matchesReferenceCountForLeadingSharedPositionPool() {
+        String command = "千百十个1234567890两数合127三数合3456"
+                + "千百十个合1234567890除1头取两兄弟各0.3";
+
+        assertThat(service.parse(command, odds)).hasSize(5_474)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.3");
+                });
+    }
+
+    @Test
+    void supportsModeFirstSingleRotatedPoolWithCompoundFilters() {
+        String command = "四定配1368两数合0682三数合78901含26480"
+                + "除对数27除小大小小取值10值27各0.1";
+
+        assertThat(service.parse(command, odds)).hasSize(5_754)
+                .allSatisfy(item -> {
+                    assertThat(item.play()).isEqualTo("四定位");
+                    assertThat(item.amount()).isEqualByComparingTo("0.1");
+                    assertThat(item.selection().chars()
+                            .anyMatch(digit -> "1368".indexOf(digit) >= 0)).isTrue();
+                });
+    }
+
+    @Test
     void rejectsReferenceRoomMalformedStructuralTokens() {
         List<String> malformed = List.of(
                 "1680各003",
