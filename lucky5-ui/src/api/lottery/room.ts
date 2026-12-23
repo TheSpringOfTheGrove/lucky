@@ -42,6 +42,51 @@ export interface RoomAmountRecord {
   auditedAt: string | null
 }
 
+export type MartingaleStatus =
+  | 'DRAFT'
+  | 'RUNNING'
+  | 'PAUSED'
+  | 'REVIEW'
+  | 'STOPPING'
+  | 'STOPPED'
+  | 'FINISHED'
+
+export interface RoomMartingaleExecution {
+  id: string
+  period: string
+  simulation: boolean
+  stepNo: number
+  perBetAmount: number
+  totalAmount: number
+  status: string
+  outcome: string
+  orderId: string
+  error: string
+  createdAt: string
+}
+
+export interface RoomMartingalePlan {
+  id: string
+  content: string
+  baseAmount: number
+  itemCount: number
+  winPolicy: 'STOP' | 'NEXT' | 'RESET'
+  multiplier: number
+  maxExecutions: number
+  endPolicy: 'STOP' | 'RESET'
+  simulationEnabled: boolean
+  simulationCount: number
+  simulationCompleted: number
+  amounts: number[]
+  status: MartingaleStatus
+  currentStep: number
+  cycleExecuted: number
+  totalExecuted: number
+  reason: string
+  createdAt: string
+  executions: RoomMartingaleExecution[]
+}
+
 export interface RoomDraw {
   period: string
   result: string
@@ -232,6 +277,63 @@ export const previewRoomBetApi = (credential: RoomCredential, content: string) =
       body: JSON.stringify({ ...credential, content })
     }
   )
+
+export const previewRoomMartingaleApi = (credential: RoomCredential, content: string) =>
+  request<{
+    content: string
+    count: number
+    baseAmount: number
+    totalAmount: number
+    selectionHash: string
+    selections: string[]
+    selectionsTruncated: boolean
+    amounts: number[]
+  }>('/app-api/lottery/room/martingales/preview', {
+    method: 'POST',
+    body: JSON.stringify({ ...credential, content })
+  })
+
+export interface RoomMartingaleSave {
+  id?: string
+  content: string
+  winPolicy: 'STOP' | 'NEXT' | 'RESET'
+  multiplier: number
+  maxExecutions: number
+  endPolicy: 'STOP' | 'RESET'
+  simulationEnabled: boolean
+  simulationCount: number
+  amounts: number[]
+}
+
+export const saveRoomMartingaleApi = (
+  credential: RoomCredential,
+  data: RoomMartingaleSave
+) =>
+  request<RoomMartingalePlan>('/app-api/lottery/room/martingales', {
+    method: 'POST',
+    body: JSON.stringify({ ...credential, ...data })
+  })
+
+export const getRoomMartingalesApi = (credential: RoomCredential) =>
+  request<RoomMartingalePlan[]>(
+    `/app-api/lottery/room/martingales?${credentialQuery(credential)}&_=${Date.now()}`
+  )
+
+export const controlRoomMartingaleApi = (
+  credential: RoomCredential,
+  id: string,
+  action: 'START' | 'PAUSE' | 'RESUME' | 'STOP'
+) =>
+  request<RoomMartingalePlan>(
+    `/app-api/lottery/room/martingales/${encodeURIComponent(id)}/control`,
+    { method: 'POST', body: JSON.stringify({ ...credential, action }) }
+  )
+
+export const deleteRoomMartingaleApi = (credential: RoomCredential, id: string) =>
+  request<boolean>(`/app-api/lottery/room/martingales/${encodeURIComponent(id)}/delete`, {
+    method: 'POST',
+    body: JSON.stringify(credential)
+  })
 
 export const sendRoomMessageApi = (
   credential: RoomCredential,

@@ -171,6 +171,21 @@ public interface LotteryService {
     Map<String, Object> placePlayerFollowBet(Long userId, String memberId, String period,
                                              String content, String channel, String followId, String executionId);
 
+    Map<String, Object> previewRoomMartingale(LotteryRoomReqVO.MartingalePreview reqVO);
+
+    Map<String, Object> saveRoomMartingale(LotteryRoomReqVO.MartingaleSave reqVO);
+
+    List<Map<String, Object>> getRoomMartingales(LotteryRoomReqVO.Credential reqVO);
+
+    Map<String, Object> controlRoomMartingale(String id, LotteryRoomReqVO.MartingaleControl reqVO);
+
+    void deleteRoomMartingale(String id, LotteryRoomReqVO.Credential reqVO);
+
+    /** Internal durable martingale placement. It still uses the normal player order and finance path. */
+    Map<String, Object> placeMartingaleBet(Long userId, String memberId, String period, String content,
+                                           String channel, String planId, String executionId,
+                                           String expectedSelectionHash);
+
     Map<String, Object> createRoomAmountRequest(LotteryRoomReqVO.Amount reqVO);
 
     Map<String, Object> cancelRoomOrder(String orderId, LotteryRoomReqVO.Credential reqVO);

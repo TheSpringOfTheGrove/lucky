@@ -35,6 +35,7 @@ public class LotteryMemberDeletionGuard {
     private final PlayerFollowMapper playerFollowMapper;
     private final PlayerFollowExecutionMapper playerFollowExecutionMapper;
     private final AutoProxyExecutionMapper autoProxyExecutionMapper;
+    private final LotteryMartingaleService martingaleService;
 
     public DeletionCheck check(Long userId, String memberId, boolean lock) {
         // Keep the established owner-state -> member lock order used by betting, rebates and cancellation.
@@ -88,6 +89,7 @@ public class LotteryMemberDeletionGuard {
 
     public void stopDependentTasks(Long userId, MemberDO member) {
         LocalDateTime now = LocalDateTime.now();
+        martingaleService.stopForMember(userId, member.getId(), "会员已删除");
         DataPermissionUtils.executeIgnore(() -> playerFollowMapper.update(null,
                 new LambdaUpdateWrapper<PlayerFollowDO>().eq(PlayerFollowDO::getUserId, userId)
                         .eq(PlayerFollowDO::getMemberId, member.getId()).eq(PlayerFollowDO::getEnabled, true)

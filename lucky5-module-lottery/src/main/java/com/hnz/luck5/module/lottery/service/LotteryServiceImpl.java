@@ -186,6 +186,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryBettingService bettingService;
     @Resource private LotteryRoomMessagePolicy roomMessagePolicy;
     @Resource private LotteryPlayerFollowService playerFollowService;
+    @Resource private LotteryMartingaleService martingaleService;
     @Resource private LotteryRobotReplyTemplate robotReplyTemplate;
     @Resource private LotteryDrawHistoryImageRenderer drawHistoryImageRenderer;
     @Resource private LotteryPeriodSummaryService periodSummaryService;
@@ -3743,6 +3744,73 @@ public class LotteryServiceImpl implements LotteryService {
         bet.setChannel(channel);
         bet.setExternalId("player-follow:" + executionId);
         return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, followId));
+    }
+
+    @Override
+    public Map<String, Object> previewRoomMartingale(LotteryRoomReqVO.MartingalePreview reqVO) {
+        return TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            return martingaleService.preview(access.member(), reqVO.getContent(),
+                    getEffectiveOdds(access.member().getUserId()));
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> saveRoomMartingale(LotteryRoomReqVO.MartingaleSave reqVO) {
+        return TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            return martingaleService.save(access.member(), access.channel(), reqVO,
+                    getEffectiveOdds(access.member().getUserId()));
+        });
+    }
+
+    @Override
+    public List<Map<String, Object>> getRoomMartingales(LotteryRoomReqVO.Credential reqVO) {
+        return TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            return martingaleService.list(access.member());
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> controlRoomMartingale(String id, LotteryRoomReqVO.MartingaleControl reqVO) {
+        return TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            return martingaleService.control(access.member(), id, reqVO.getAction());
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteRoomMartingale(String id, LotteryRoomReqVO.Credential reqVO) {
+        TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            martingaleService.delete(access.member(), id);
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> placeMartingaleBet(Long userId, String memberId, String period, String content,
+                                                   String channel, String planId, String executionId,
+                                                   String expectedSelectionHash) {
+        MemberDO member = requireMember(memberId, userId);
+        if (!Set.of(CHANNEL_WEB_GROUP, CHANNEL_WEB_PRIVATE).contains(channel)) {
+            throw exception(ROOM_CREDENTIAL_INVALID);
+        }
+        List<LotteryBettingService.ParsedBet> items = bettingService.parsePreview(content, getEffectiveOdds(userId));
+        if (!Objects.equals(expectedSelectionHash, martingaleService.selectionHash(items))) {
+            throw exception(BET_CONTENT_INVALID);
+        }
+        LotteryReqVO.PlaceBet bet = new LotteryReqVO.PlaceBet();
+        bet.setMemberId(memberId);
+        bet.setPeriod(period);
+        bet.setContent(content);
+        bet.setChannel(channel);
+        bet.setExternalId("martingale:" + executionId);
+        return betResultMap(placeBetInternal(bet, member.getName(), TYPE_PLAYER, "martingale:" + planId));
     }
 
     @Override

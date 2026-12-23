@@ -1,6 +1,8 @@
 package com.hnz.luck5.module.lottery.controller.app.vo;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -85,5 +87,51 @@ public final class LotteryRoomReqVO {
         private BigDecimal amount;
         @Size(max = 200)
         private String remark;
+    }
+
+    @Data
+    public static class MartingalePreview extends Credential {
+        @NotBlank
+        @Size(max = 3000)
+        private String content;
+    }
+
+    @Data
+    public static class MartingaleSave extends Credential {
+        @Size(max = 64)
+        private String id;
+        @NotBlank
+        @Size(max = 3000)
+        private String content;
+        @NotBlank
+        @Pattern(regexp = "STOP|NEXT|RESET")
+        private String winPolicy;
+        @NotNull
+        @Min(1)
+        @Max(5)
+        private Integer multiplier;
+        /** 0 means unlimited; otherwise the first execution is included in this count. */
+        @NotNull
+        @Min(0)
+        @Max(10)
+        private Integer maxExecutions;
+        @NotBlank
+        @Pattern(regexp = "STOP|RESET")
+        private String endPolicy;
+        @NotNull
+        private Boolean simulationEnabled;
+        @NotNull
+        @Min(1)
+        @Max(10)
+        private Integer simulationCount;
+        @Size(max = 10)
+        private List<@NotNull @DecimalMin("0.01") BigDecimal> amounts;
+    }
+
+    @Data
+    public static class MartingaleControl extends Credential {
+        @NotBlank
+        @Pattern(regexp = "START|PAUSE|RESUME|STOP")
+        private String action;
     }
 }

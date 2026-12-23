@@ -18,6 +18,7 @@ import {
 } from '@/api/lottery/room'
 import ScratchCard from './components/ScratchCard.vue'
 import QuickPickDialog from './components/QuickPickDialog.vue'
+import MartingaleDialog from './components/MartingaleDialog.vue'
 import { cancelFailureText, normalizeRoomReply, resolveDragonTiger, roomAmountRecordPresentation, roomReplyTemplates } from './replyTemplates'
 import { lotteryPlayerAvatarSrc } from '../utils/playerAvatar'
 import { receiptAction as parseReceiptAction, receiptText } from '../utils/receipt'
@@ -68,6 +69,11 @@ const composerFormRef = ref<HTMLFormElement>()
 const composerPanelRef = ref<HTMLElement>()
 const bottomPanel = ref<'keyboard' | 'commands' | ''>('')
 const quickPickerVisible = ref(false)
+const martingaleVisible = ref(false)
+
+const openMartingale = () => {
+  martingaleVisible.value = true
+}
 const localMessages = ref<ChatItem[]>([])
 const historicalMessages = ref<RoomSession['messages']>([])
 const loadingOlderMessages = ref(false)
@@ -1566,7 +1572,7 @@ onBeforeUnmount(() => {
             aria-label="聊天输入"
             @focus="bottomPanel = ''"
           ></textarea>
-          <button class="fast-select" type="button" @click="openQuickPicker">快选</button>
+          <button class="fast-select" type="button" @click="openQuickPicker"><span>快选</span></button>
           <button
             class="send-button"
             type="button"
@@ -1576,6 +1582,7 @@ onBeforeUnmount(() => {
           >
             {{ saving ? '处理中' : '发送' }}
           </button>
+          <button class="martingale-button" type="button" @click="openMartingale">倍投</button>
           <button
             class="history-toggle"
             :class="{ 'is-active': bottomPanel === 'commands' }"
@@ -1630,6 +1637,12 @@ onBeforeUnmount(() => {
         :credential="credential"
         @close="quickPickerVisible = false"
         @submit="submitQuickGenerated"
+      />
+      <MartingaleDialog
+        :visible="martingaleVisible"
+        :credential="credential"
+        :initial-content="composer"
+        @close="martingaleVisible = false"
       />
     </template>
   </div>
@@ -2401,7 +2414,7 @@ onBeforeUnmount(() => {
 .composer-row {
   display: grid;
   min-height: 46px;
-  grid-template-columns: 26px minmax(80px, 1fr) 50px 50px 26px;
+  grid-template-columns: 26px minmax(70px, 1fr) 50px 50px 50px 26px;
   align-items: end;
   gap: 10px;
   padding: 7px 10px;
@@ -2530,7 +2543,8 @@ onBeforeUnmount(() => {
 }
 
 .fast-select,
-.send-button {
+.send-button,
+.martingale-button {
   width: 50px;
   height: 26px;
   padding: 0;
@@ -2541,6 +2555,25 @@ onBeforeUnmount(() => {
   background: #1aac19;
   border: 1px solid #1f8b1b;
   border-radius: 3px;
+}
+
+.martingale-button {
+  width: 50px;
+  height: 26px;
+  padding: 0;
+  margin-bottom: 2px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  background: #f09a22;
+  border: 1px solid #d57e08;
+  border-radius: 3px;
+}
+
+.fast-select span {
+  display: block;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .send-button:disabled {
@@ -2738,14 +2771,15 @@ onBeforeUnmount(() => {
   }
 
   .composer-row {
-    grid-template-columns: 28px minmax(48px, 1fr) 46px 46px 28px;
+    grid-template-columns: 28px minmax(48px, 1fr) 46px 46px 46px 28px;
     gap: 6px;
     padding-right: 8px;
     padding-left: 8px;
   }
 
   .fast-select,
-  .send-button {
+  .send-button,
+  .martingale-button {
     width: 46px;
   }
 
@@ -2777,12 +2811,13 @@ onBeforeUnmount(() => {
   }
 
   .composer-row {
-    grid-template-columns: 28px minmax(52px, 1fr) 42px 42px 28px;
+    grid-template-columns: 28px minmax(42px, 1fr) 42px 42px 42px 28px;
     gap: 4px;
   }
 
   .fast-select,
-  .send-button {
+  .send-button,
+  .martingale-button {
     width: 42px;
     font-size: 13px;
   }
@@ -2794,7 +2829,7 @@ onBeforeUnmount(() => {
 
 @media (width <= 350px) {
   .composer-row {
-    grid-template-columns: 26px minmax(0, 1fr) 38px 38px 26px;
+    grid-template-columns: 26px minmax(0, 1fr) 38px 38px 38px 26px;
     gap: 3px;
     padding-right: 4px;
     padding-left: 4px;
@@ -2807,7 +2842,8 @@ onBeforeUnmount(() => {
   }
 
   .fast-select,
-  .send-button {
+  .send-button,
+  .martingale-button {
     width: 38px;
     font-size: 12px;
   }

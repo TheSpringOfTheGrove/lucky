@@ -82,6 +82,36 @@ public class LotteryRoomController {
         return success(lotteryService.processRoomMessage(reqVO));
     }
 
+    @PostMapping("/martingales/preview")
+    public CommonResult<Map<String, Object>> previewMartingale(
+            @Valid @RequestBody LotteryRoomReqVO.MartingalePreview reqVO) {
+        return success(lotteryService.previewRoomMartingale(reqVO));
+    }
+
+    @PostMapping("/martingales")
+    public CommonResult<Map<String, Object>> saveMartingale(
+            @Valid @RequestBody LotteryRoomReqVO.MartingaleSave reqVO) {
+        return success(lotteryService.saveRoomMartingale(reqVO));
+    }
+
+    @GetMapping("/martingales")
+    public CommonResult<List<Map<String, Object>>> getMartingales(@Valid LotteryRoomReqVO.Credential reqVO) {
+        return success(lotteryService.getRoomMartingales(reqVO));
+    }
+
+    @PostMapping("/martingales/{id}/control")
+    public CommonResult<Map<String, Object>> controlMartingale(@PathVariable String id,
+            @Valid @RequestBody LotteryRoomReqVO.MartingaleControl reqVO) {
+        return success(lotteryService.controlRoomMartingale(id, reqVO));
+    }
+
+    @PostMapping("/martingales/{id}/delete")
+    public CommonResult<Boolean> deleteMartingale(@PathVariable String id,
+            @Valid @RequestBody LotteryRoomReqVO.Credential reqVO) {
+        lotteryService.deleteRoomMartingale(id, reqVO);
+        return success(true);
+    }
+
     @PostMapping("/amount-requests")
     public CommonResult<Map<String, Object>> createAmountRequest(@Valid @RequestBody LotteryRoomReqVO.Amount reqVO) {
         return success(lotteryService.createRoomAmountRequest(reqVO));

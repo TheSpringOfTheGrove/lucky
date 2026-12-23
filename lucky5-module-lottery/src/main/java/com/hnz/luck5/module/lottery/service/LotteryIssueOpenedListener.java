@@ -17,10 +17,16 @@ public class LotteryIssueOpenedListener {
 
     private final LotteryAutoProxyService autoProxyService;
     private final LotteryPlayerFollowService playerFollowService;
+    private final LotteryMartingaleService martingaleService;
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handle(LotteryIssueOpenedEvent event) {
+        try {
+            TenantUtils.execute(event.tenantId(), () -> martingaleService.schedule(event.userId(), event.period()));
+        } catch (RuntimeException ex) {
+            LOGGER.error("倍投计划排期失败 tenant={} user={} period={}", event.tenantId(), event.userId(), event.period(), ex);
+        }
         try {
             TenantUtils.execute(event.tenantId(), () -> playerFollowService.schedule(event.userId(), event.period()));
         } catch (RuntimeException ex) {
@@ -47,6 +53,13 @@ public class LotteryIssueOpenedListener {
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handleSettlement(LotteryIssueSettledEvent event) {
+        try {
+            TenantUtils.execute(event.tenantId(), () ->
+                    martingaleService.handleSettlement(event.userId(), event.period()));
+        } catch (RuntimeException ex) {
+            LOGGER.error("倍投计划结算推进失败 tenant={} user={} period={}", event.tenantId(),
+                    event.userId(), event.period(), ex);
+        }
         try {
             TenantUtils.execute(event.tenantId(), () ->
                     autoProxyService.runAfterSettlement(event.userId(), event.period()));
