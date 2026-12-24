@@ -2,18 +2,30 @@ package com.hnz.luck5.module.lottery.service;
 
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** A fixed-size, replayable draw image for a room message. */
 @Component
 public class LotteryDrawHistoryImageRenderer {
 
+    private static final String NORMAL_HEADER = "<svg data-draw-format=\"3\" ";
+    private static final String DRAGON_TIGER_HEADER = "<svg data-draw-format=\"4\" ";
+    private static final Pattern SNAPSHOT_HEADER = Pattern.compile(
+            "^<svg(?: data-draw-format=\"[^\"]+\")* (?=xmlns=\"http://www.w3.org/2000/svg\" width=\"381\" height=\"661\")");
+    private static final Pattern DRAGON_TIGER_LABEL = Pattern.compile("<text x=\"343\" y=\"\\d+\"[^>]*>[龙虎和]</text>");
+    private static final Pattern RESULT_DIGIT = Pattern.compile("<text x=\"(158|269)\" y=\"(\\d{1,3})\"[^>]*>([0-9])</text>");
+
     public record Row(String period, String time, String result) {
     }
 
-    public String render(List<Row> history) {
+    public String render(List<Row> history, boolean showDragonTiger) {
         StringBuilder svg = new StringBuilder(6500);
-        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"381\" height=\"661\" viewBox=\"0 0 381 661\">")
+        svg.append(showDragonTiger ? DRAGON_TIGER_HEADER : NORMAL_HEADER)
+                .append("xmlns=\"http://www.w3.org/2000/svg\" width=\"381\" height=\"661\" viewBox=\"0 0 381 661\">")
                 .append("<rect width=\"381\" height=\"661\" fill=\"#fff\"/>")
                 .append("<rect x=\"3\" y=\"5\" width=\"375\" height=\"36\" fill=\"#2164dd\"/>");
         label(svg, 11, 31, "期数", "#fff", 23);
@@ -37,19 +49,51 @@ public class LotteryDrawHistoryImageRenderer {
                 char number = result.charAt(digit);
                 label(svg, 158 + digit * 37, baseline, String.valueOf(number), digitColor(number), 22);
             }
+            if (showDragonTiger) dragonTigerLabel(svg, baseline, result.charAt(0), result.charAt(3));
         }
-        return completeSnapshot(svg.append("</svg>").toString());
+        return svg.append("</svg>").toString();
     }
 
-    /** Remove the legacy dragon/tiger/tie suffix while preserving every saved number and time. */
+    /** Replay mode-aware images as sent and normalize snapshots from earlier releases. */
     public static String completeSnapshot(String image) {
-        if (image == null || !image.matches("(?s)^<svg(?: data-draw-format=\"[^\"]+\")* "
-                + "xmlns=\"http://www.w3.org/2000/svg\" width=\"381\" height=\"661\".*")) {
-            return image;
+        if (image == null || image.startsWith(DRAGON_TIGER_HEADER + "xmlns=")) return image;
+        return forPlayMode(image, false);
+    }
+
+    /** Apply the current mode when resending a saved image, keeping its original rows. */
+    static String forPlayMode(String image, boolean showDragonTiger) {
+        String targetHeader = showDragonTiger ? DRAGON_TIGER_HEADER : NORMAL_HEADER;
+        if (image == null || image.startsWith(targetHeader + "xmlns=") || !image.endsWith("</svg>")) return image;
+        Matcher header = SNAPSHOT_HEADER.matcher(image);
+        if (!header.find()) return image;
+
+        String updated = DRAGON_TIGER_LABEL.matcher(header.replaceFirst(targetHeader)).replaceAll("");
+        if (!showDragonTiger) return updated;
+
+        Map<Integer, char[]> ballsByBaseline = new LinkedHashMap<>();
+        Matcher digits = RESULT_DIGIT.matcher(updated);
+        while (digits.find()) {
+            int baseline = Integer.parseInt(digits.group(2));
+            char[] balls = ballsByBaseline.computeIfAbsent(baseline, ignored -> new char[2]);
+            balls["158".equals(digits.group(1)) ? 0 : 1] = digits.group(3).charAt(0);
         }
-        return image.replaceAll("<text x=\"343\" y=\"\\d+\"[^>]*>[龙虎和]</text>", "")
-                .replaceFirst("^<svg(?: data-draw-format=\"[^\"]+\")* ",
-                        "<svg data-draw-format=\"3\" ");
+        StringBuilder labels = new StringBuilder();
+        ballsByBaseline.forEach((baseline, balls) -> {
+            if (balls[0] != 0 && balls[1] != 0) dragonTigerLabel(labels, baseline, balls[0], balls[1]);
+        });
+        return updated.substring(0, updated.length() - "</svg>".length()) + labels + "</svg>";
+    }
+
+    private static void dragonTigerLabel(StringBuilder svg, int y, char first, char fourth) {
+        String result = LotteryBettingService.dragonTiger(first, fourth);
+        String color = switch (result) {
+            case "龙" -> "#ff1493";
+            case "虎" -> "#0000ff";
+            default -> "#00dd44";
+        };
+        svg.append("<text x=\"343\" y=\"").append(y).append("\" fill=\"").append(color)
+                .append("\" font-size=\"23\" font-weight=\"bold\" font-family=\"SimSun,serif\">")
+                .append(result).append("</text>");
     }
 
     private static void label(StringBuilder svg, int x, int y, String text, String color, int size) {

@@ -33,6 +33,7 @@ public class LotteryDailyFlowClearService {
     private final SystemStateMapper systemStateMapper;
     private final MemberMapper memberMapper;
     private final ChimaRecordMapper chimaRecordMapper;
+    private final LotteryMemberMaintenanceLogService memberMaintenanceLogService;
 
     /** Executes at most once for this owner and cutoff, and only while the switch is still enabled. */
     @Transactional(rollbackFor = Exception.class)
@@ -44,20 +45,22 @@ public class LotteryDailyFlowClearService {
 
         SystemStateDO state = lockOwnerState(userId);
         if (state.getChimaClearedAt() != null && !state.getChimaClearedAt().isBefore(cutoff)) return 0;
-        return clearLocked(userId, cutoff, state);
+        return clearLocked(userId, cutoff, state, "system", "清操作（自动）");
     }
 
     /** Password and operator authorization are checked by the caller. */
     @Transactional(rollbackFor = Exception.class)
-    public int clearNow(Long userId, LocalDateTime cutoff) {
-        return clearLocked(userId, cutoff, lockOwnerState(userId));
+    public int clearNow(Long userId, LocalDateTime cutoff, String operator) {
+        return clearLocked(userId, cutoff, lockOwnerState(userId), operator, "清操作（批量）");
     }
 
-    private int clearLocked(Long userId, LocalDateTime cutoff, SystemStateDO state) {
+    private int clearLocked(Long userId, LocalDateTime cutoff, SystemStateDO state, String operator,
+                            String operation) {
         List<MemberDO> members = DataPermissionUtils.executeIgnore(() -> memberMapper.selectList(
                 new LambdaQueryWrapper<MemberDO>().eq(MemberDO::getUserId, userId)
                         .orderByAsc(MemberDO::getId).last("FOR UPDATE")));
         for (MemberDO member : members) {
+            memberMaintenanceLogService.record(member, operator, operation);
             member.setTotalBet(ZERO);
             member.setProfitLoss(ZERO);
             member.setFlowClearedAt(cutoff);

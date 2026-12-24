@@ -12,7 +12,7 @@ class LotteryDrawHistoryImageRendererTest {
     void shouldKeepReferenceImageSizeAndRows() {
         String image = new LotteryDrawHistoryImageRenderer().render(List.of(
                 new LotteryDrawHistoryImageRenderer.Row("20260927268", "22:20", "86165"),
-                new LotteryDrawHistoryImageRenderer.Row("20260927267", "22:15", "90333")));
+                new LotteryDrawHistoryImageRenderer.Row("20260927267", "22:15", "90333")), false);
 
         assertThat(image).contains("width=\"381\" height=\"661\"", "期数", "时间", "成功",
                 "268", "22:20", "267", "22:15", "#409eff", "#ff4f82", "#8d3299", "#10c957");
@@ -22,10 +22,24 @@ class LotteryDrawHistoryImageRendererTest {
     }
 
     @Test
-    void resultDoesNotShowDragonTigerOrTie() {
-        String image = new LotteryDrawHistoryImageRenderer().render(List.of(
-                new LotteryDrawHistoryImageRenderer.Row("20260928215", "17:55", "99796")));
-        assertThat(image).doesNotContain(">龙</text>", ">虎</text>", ">和</text>");
+    void rendersAndReplaysTheColoredResultsFromTheFirstAndFourthBalls() {
+        LotteryDrawHistoryImageRenderer renderer = new LotteryDrawHistoryImageRenderer();
+        List<LotteryDrawHistoryImageRenderer.Row> history = List.of(
+                new LotteryDrawHistoryImageRenderer.Row("20260928215", "17:55", "8,1,2,3,9"),
+                new LotteryDrawHistoryImageRenderer.Row("20260928214", "17:50", "31280"),
+                new LotteryDrawHistoryImageRenderer.Row("20260928213", "17:45", "41249"));
+        String image = renderer.render(history, true);
+        assertThat(image).containsPattern("<text x=\"343\" y=\"72\" fill=\"#ff1493\"[^>]*>龙</text>")
+                .containsPattern("<text x=\"343\" y=\"113\" fill=\"#0000ff\"[^>]*>虎</text>")
+                .containsPattern("<text x=\"343\" y=\"154\" fill=\"#00dd44\"[^>]*>和</text>")
+                .doesNotContain("x=\"343\" y=\"31\"");
+        assertThat(LotteryDrawHistoryImageRenderer.completeSnapshot(image)).isEqualTo(image);
+
+        String normal = renderer.render(history, false);
+        assertThat(LotteryDrawHistoryImageRenderer.forPlayMode(image, false)).isEqualTo(normal);
+        String resent = LotteryDrawHistoryImageRenderer.forPlayMode(normal, true);
+        assertThat(resent).contains(">龙</text>", ">虎</text>", ">和</text>");
+        assertThat(LotteryDrawHistoryImageRenderer.forPlayMode(resent, false)).isEqualTo(normal);
     }
 
     @Test

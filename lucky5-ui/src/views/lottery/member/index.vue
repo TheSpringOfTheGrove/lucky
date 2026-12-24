@@ -734,7 +734,8 @@ onBeforeUnmount(stopMemberRefresh)
         v-if="protectedMemberAction?.type === 'clearAll'"
         class="member-clear-data-dialog__warning"
       >
-        清理后投分和盈亏从当前时间重新统计，历史未结算订单仍会正常派奖，会员当前积分不变。
+        清理会将投分和盈亏归零，并从当前时间重新统计。历史订单保留，未结算订单仍按原流程处理。<br />
+        清理不改变会员当前积分，也不自动退分。
       </p>
       <label
         v-if="protectedMemberAction?.type === 'clearAll'"
@@ -817,7 +818,17 @@ onBeforeUnmount(stopMemberRefresh)
         <el-descriptions-item label="投分">{{ details.totalBet }}</el-descriptions-item>
         <el-descriptions-item label="盈亏">{{ details.profitLoss }}</el-descriptions-item>
       </el-descriptions>
-      <h3 class="member-detail-title">上下分记录</h3>
+      <div class="member-amount-heading">
+        <h3 class="member-detail-title">上下分记录</h3>
+        <template v-if="details?.amountSummary && details.timeType === detailsTimeType">
+          <span class="lucky-danger">
+            上分合计：{{ formatStatistic(details.amountSummary.topup) }}
+          </span>
+          <span class="lucky-danger">
+            下分合计：{{ formatStatistic(details.amountSummary.withdraw) }}
+          </span>
+        </template>
+      </div>
       <PaginatedTable
         :key="`member-amounts-${detailsTimeType}`"
         :data="details?.amountRecords || []"
@@ -1249,6 +1260,19 @@ onBeforeUnmount(stopMemberRefresh)
 .member-detail-title {
   margin: 16px 0 8px;
   font-size: 15px;
+}
+
+.member-amount-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+
+.member-amount-heading .member-detail-title {
+  margin: 0;
 }
 
 .member-details-range {

@@ -183,6 +183,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private QuickCommandMapper quickCommandMapper;
     @Resource private FollowOrderMapper followOrderMapper;
     @Resource private OperationLogMapper operationLogMapper;
+    @Resource private LotteryMemberMaintenanceLogService memberMaintenanceLogService;
     @Resource private MessageMapper messageMapper;
     @Resource private RebateRecordMapper rebateRecordMapper;
     @Resource private BalanceLedgerMapper balanceLedgerMapper;
@@ -260,7 +261,7 @@ public class LotteryServiceImpl implements LotteryService {
         List<FollowOrderDO> follows = followOrderMapper.selectList(new LambdaQueryWrapper<FollowOrderDO>()
                 .orderByDesc(FollowOrderDO::getCreateTime));
         List<OperationLogDO> operators = operationLogMapper.selectList(new LambdaQueryWrapper<OperationLogDO>()
-                .orderByDesc(OperationLogDO::getCreateTime).last("LIMIT 1000"));
+                .orderByDesc(OperationLogDO::getCreateTime).orderByDesc(OperationLogDO::getId).last("LIMIT 1000"));
         Map<String, Object> result = new LinkedHashMap<>();
         List<MemberDO> realMembers = members.stream().filter(item -> !isAutoProxy(item)).toList();
         LocalDateTime onlineCutoff = LocalDateTime.now().minus(MEMBER_ONLINE_TIMEOUT);
@@ -1389,6 +1390,16 @@ public class LotteryServiceImpl implements LotteryService {
                         .lt(rangeEnd != null, BalanceLedgerDO::getCreateTime, rangeEnd)
                         .orderByDesc(BalanceLedgerDO::getCreateTime).last("LIMIT 100"));
 
+        BigDecimal topup = ZERO;
+        BigDecimal withdraw = ZERO;
+        for (AmountRecordDO record : amounts) {
+            if (!"已通过".equals(record.getStatus()) || record.getAmount() == null) continue;
+            if ("上分".equals(record.getType())) {
+                topup = topup.add(record.getAmount());
+            } else if ("下分".equals(record.getType())) {
+                withdraw = withdraw.add(record.getAmount().abs());
+            }
+        }
         BigDecimal rangeTotalBet = money(orders.stream()
                 .filter(item -> !"已退码".equals(item.getStatus()))
                 .map(OrderDO::getAmount).filter(Objects::nonNull).reduce(ZERO, BigDecimal::add));
@@ -1401,6 +1412,7 @@ public class LotteryServiceImpl implements LotteryService {
         result.put("profitLoss", rangeProfitLoss);
         result.put("timeType", normalizedTimeType);
         result.put("amountRecords", amounts.stream().map(this::amountRecordMap).toList());
+        result.put("amountSummary", map("topup", money(topup), "withdraw", money(withdraw)));
         Map<String, Integer> itemCounts = betItemCountsByOrder(member.getUserId(), orders);
         Map<String, String> drawResultsByPeriod = drawResultsForOrders(member.getUserId(), orders);
         result.put("orders", orders.stream().map(item -> orderSummaryMap(item,
@@ -1496,8 +1508,8 @@ public class LotteryServiceImpl implements LotteryService {
     public int clearAllMemberFlows(String password) {
         verifyCurrentPassword(password);
         Long userId = Objects.requireNonNullElse(SecurityFrameworkUtils.getLoginUserId(), DEFAULT_OWNER_USER_ID);
-        int cleared = dailyFlowClearService.clearNow(userId, LocalDateTime.now());
-        log("-", "清理全部会员流水 " + cleared + " 人");
+        int cleared = dailyFlowClearService.clearNow(userId, LocalDateTime.now(), loginName());
+        if (cleared == 0) log("-", "清理全部会员流水 0 人");
         return cleared;
     }
 
@@ -1507,12 +1519,12 @@ public class LotteryServiceImpl implements LotteryService {
         verifyCurrentPassword(password);
         MemberDO current = requireMember(id);
         MemberDO member = lockMemberForMaintenance(current.getUserId(), id);
+        memberMaintenanceLogService.record(member, loginName(), "清操作");
         member.setTotalBet(ZERO);
         member.setProfitLoss(ZERO);
         member.setFlowClearedAt(LocalDateTime.now());
         member.setVersion(value(member.getVersion(), 0) + 1);
         memberMapper.updateById(member);
-        log(member.getName(), "清理会员流水");
     }
 
     @Override
@@ -1530,10 +1542,10 @@ public class LotteryServiceImpl implements LotteryService {
         // already owns its task row and is waiting for the normal owner-state -> member lock sequence.
         memberDeletionGuard.stopDependentTasks(current.getUserId(), current);
         MemberDO member = lockMemberForMaintenance(current.getUserId(), id);
+        memberMaintenanceLogService.record(member, loginName(), "删除操作");
         rejectPendingMemberAmounts(member);
         memberMapper.deleteById(id);
         normalizePullerRelations();
-        log(member.getName(), "删除会员");
     }
 
     private MemberDO lockMemberForMaintenance(Long userId, String memberId) {
@@ -3043,12 +3055,13 @@ public class LotteryServiceImpl implements LotteryService {
             MessageDO message = saveCommandMessage(member, reqVO, "DRAW_REQUEST", reply);
             if (available) {
                 message.setPeriod(draw.getPeriod());
-                message.setDrawImage(draw.getDrawImage());
+                message.setDrawImage(LotteryDrawHistoryImageRenderer.forPlayMode(draw.getDrawImage(),
+                        showDragonTigerInDrawImage(member.getUserId())));
                 messageMapper.updateById(message);
             }
             return map("messageId", message.getId(), "reply", reply, "commandType", "DRAW_REQUEST",
                     "period", available ? draw.getPeriod() : "", "result", available ? draw.getContent() : "",
-                    "drawImage", available ? messageDrawImage(draw) : "");
+                    "drawImage", messageDrawImage(message));
         }
         java.util.regex.Matcher amount = java.util.regex.Pattern.compile("^(上|下)(?:分)?(\\d+(?:\\.\\d+)?)$").matcher(content);
         if (amount.matches()) {
@@ -4038,6 +4051,12 @@ public class LotteryServiceImpl implements LotteryService {
         eventPublisher.publishEvent(new LotteryIssueOpenedEvent(TenantContextHolder.getRequiredTenantId(), userId, period));
     }
 
+    private boolean showDragonTigerInDrawImage(Long userId) {
+        LotteryConfigDO config = findUserConfig(userId);
+        int playType = config == null ? 2 : value(config.getPlayType(), 2);
+        return playType == 1 || playType == 2;
+    }
+
     private String drawHistoryImage(Long userId, String period) {
         List<DrawDO> history = DataPermissionUtils.executeIgnore(() -> drawMapper.selectList(
                 new LambdaQueryWrapper<DrawDO>().eq(DrawDO::getUserId, userId)
@@ -4051,7 +4070,7 @@ public class LotteryServiceImpl implements LotteryService {
                     : officialTimes.getOrDefault(item.getPeriod(), item.getSettledAt());
             return new LotteryDrawHistoryImageRenderer.Row(item.getPeriod(),
                     time == null ? "--:--" : time.format(DateTimeFormatter.ofPattern("HH:mm")), item.getResult());
-        }).toList());
+        }).toList(), showDragonTigerInDrawImage(userId));
     }
 
     private void ensureRoomDrawImages(Long userId, List<MessageDO> messages) {

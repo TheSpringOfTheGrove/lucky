@@ -154,15 +154,14 @@ class LotteryMemberSnapshotTest {
         member.setMemberType("REAL");
         when(memberMapper.selectById("M-4")).thenReturn(member);
 
-        AmountRecordDO amount = new AmountRecordDO();
-        amount.setId("A-1");
-        amount.setUserId(1L);
-        amount.setMemberId("M-4");
-        amount.setMemberName("晓远");
-        amount.setType("上分");
-        amount.setAmount(new BigDecimal("100"));
-        amount.setStatus("已通过");
-        when(amountRecordMapper.selectList(any())).thenReturn(List.of(amount));
+        when(amountRecordMapper.selectList(any())).thenReturn(List.of(
+                memberAmount(member, "A-1", "上分", "100.10", "已通过"),
+                memberAmount(member, "A-2", "上分", "0.20", "已通过"),
+                memberAmount(member, "A-3", "下分", "30.25", "已通过"),
+                memberAmount(member, "A-4", "下分", "-5.05", "已通过"),
+                memberAmount(member, "A-5", "上分", "40", "待审核"),
+                memberAmount(member, "A-6", "下分", "30", "已拒绝"),
+                memberAmount(member, "A-7", "返水", "50", "已通过")));
 
         OrderDO order = new OrderDO();
         order.setId("O-1");
@@ -186,7 +185,9 @@ class LotteryMemberSnapshotTest {
         assertThat(result.get("balance")).isEqualTo(new BigDecimal("31932.80"));
         assertThat(result.get("totalBet")).isEqualTo(new BigDecimal("100.00"));
         assertThat(result.get("profitLoss")).isEqualTo(new BigDecimal("20.00"));
-        assertThat((List<?>) result.get("amountRecords")).hasSize(1);
+        assertThat(result.get("amountSummary")).isEqualTo(Map.of(
+                "topup", new BigDecimal("100.30"), "withdraw", new BigDecimal("35.30")));
+        assertThat((List<?>) result.get("amountRecords")).hasSize(7);
         assertThat((List<?>) result.get("orders")).hasSize(1);
     }
 
@@ -209,5 +210,19 @@ class LotteryMemberSnapshotTest {
         assertThat(result.get("balance")).isEqualTo(new BigDecimal("500.00"));
         assertThat(result.get("totalBet")).isEqualTo(new BigDecimal("0.00"));
         assertThat(result.get("profitLoss")).isEqualTo(new BigDecimal("0.00"));
+        assertThat(result.get("amountSummary")).isEqualTo(Map.of(
+                "topup", new BigDecimal("0.00"), "withdraw", new BigDecimal("0.00")));
+    }
+
+    private AmountRecordDO memberAmount(MemberDO member, String id, String type, String amount, String status) {
+        AmountRecordDO record = new AmountRecordDO();
+        record.setId(id);
+        record.setUserId(member.getUserId());
+        record.setMemberId(member.getId());
+        record.setMemberName(member.getName());
+        record.setType(type);
+        record.setAmount(new BigDecimal(amount));
+        record.setStatus(status);
+        return record;
     }
 }

@@ -981,7 +981,11 @@ public class LotteryBettingService {
         int last = settlementDigits.get(settlementDigits.size() - 1);
         return new DrawResult(digits.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse(""),
                 digits, sum >= threshold ? "大" : "小", sum % 2 == 0 ? "双" : "单",
-                first == last ? "和" : first > last ? "龙" : "虎");
+                dragonTiger(first, last));
+    }
+
+    static String dragonTiger(int first, int last) {
+        return first == last ? "和" : first > last ? "龙" : "虎";
     }
 
     public boolean isWinning(ParsedBet bet, DrawResult draw) {
