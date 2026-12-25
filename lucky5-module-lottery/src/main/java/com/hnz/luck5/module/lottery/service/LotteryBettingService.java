@@ -437,6 +437,9 @@ public class LotteryBettingService {
         boolean leadingDotReverseAmount = Pattern.compile(
                 "^[0-9]{4}倒(?:各|=)\\.\\d+$")
                 .matcher(content).find();
+        // The short 倒 form accepts a decimal digit pool. Longer inventories need an explicit rotation form.
+        boolean oversizedBareReversePool = Pattern.compile("^[0-9]{11,}倒(?:各|=)")
+                .matcher(content).find();
         boolean bareSibling = Pattern.compile("(?:取|除)兄弟").matcher(content).find();
         Matcher sharedPositionPool = Pattern.compile("^(?:头百十尾|千百十个)[0-9]+")
                 .matcher(content);
@@ -476,7 +479,7 @@ public class LotteryBettingService {
                 || danglingAction || mixedHeadSumAlias || isolatedLeadingPositionPool
                 || leadingPoolBeforeExplicitMode
                 || unscopedShapeAfterPairing || danglingPositionLabels || duplicatedBareBrother
-                || attributeAfterRepeat || excessiveAmountPrecision || leadingDotReverseAmount
+                || attributeAfterRepeat || excessiveAmountPrecision || leadingDotReverseAmount || oversizedBareReversePool
                 || bareSibling || sharedPositionPoolThenPositionFilter
                 || multiplePositionFiltersAfterContains
                 || inheritedFullAttribute || digitPoolAroundGroupedPositions
@@ -2317,6 +2320,10 @@ public class LotteryBettingService {
         if (implicitLeadingPairedFour.matches()) {
             normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
                     + implicitLeadingPairedFour.group(2);
+        }
+        if (normalized.contains("取兄弟") && Pattern.compile("^除配[0-9]+配[0-9]+四(?:字)?定(?:位)?")
+                .matcher(normalized).find()) {
+            normalized = normalized.replace("取兄弟", "取两兄弟");
         }
         return normalized;
     }

@@ -524,6 +524,19 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void requiresAnExplicitRotationForInventoriesLongerThanTenDigits() {
+        assertThatThrownBy(() -> service.parse("1256987625697倒各0.3", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("11223344556677889900倒各0.1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("01234567890倒各1", odds))
+                .hasMessageContaining("无法识别");
+        assertThat(service.parse("0123456789倒各1", odds)).hasSize(5_040);
+        assertThat(service.parse("22334400倒各1", odds)).hasSize(204);
+        assertThat(service.parse("11223344556677889900倒四定各0.1", odds)).hasSize(9_630);
+    }
+
+    @Test
     void walkFixedUsesThePoolAfterWalkLikeTheReferenceSite() {
         List<LotteryBettingService.ParsedBet> walked = service.parse("12345走56789三定各1", odds);
         assertThat(walked).hasSize(240)
@@ -1119,6 +1132,19 @@ class LotteryBettingServiceTest {
         assertThatThrownBy(() -> service.parse(prefix + "取兄弟" + suffix, odds))
                 .hasMessageContaining("无法识别");
         assertThat(service.parse(prefix + "取两兄弟" + suffix, odds)).hasSize(1_536);
+    }
+
+    @Test
+    void acceptsBareTwoSiblingTakeInFourFixedPairExclusions() {
+        String command = "除配0配0四定千百合123056784千百十个合147258036千合234568709两数合4三数合3456"
+                + "含1256取兄弟除四重除两双重除三重除对数27除大双双双各0.8";
+
+        LotteryBettingService.ParsedCommand parsed = service.parseCommands(command, odds).get(0);
+        assertThat(parsed.content()).isEqualTo(command);
+        assertThat(parsed.items()).hasSize(1_496)
+                .containsExactlyElementsOf(service.parse(command.replace("取兄弟", "取两兄弟"), odds));
+        assertThat(parsed.items().stream().map(LotteryBettingService.ParsedBet::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("1196.8");
     }
 
     @Test
