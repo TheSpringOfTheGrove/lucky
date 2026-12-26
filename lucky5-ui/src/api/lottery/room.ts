@@ -219,14 +219,20 @@ export const placeRoomBetApi = (
     body: JSON.stringify({ ...credential, ...data })
   })
 
-export const previewRoomBetApi = (credential: RoomCredential, content: string) =>
-  request<{ count: number; total: number; selections: string[]; selectionsTruncated?: boolean }>(
-    '/app-api/lottery/room/bets/preview',
-    {
-      method: 'POST',
-      body: JSON.stringify({ ...credential, content })
-    }
-  )
+export const previewRoomBetApi = (credential: RoomCredential, content: string, page = 1) =>
+  request<{
+    count: number
+    total: number
+    selections: string[]
+    page: number
+    pageSize: number
+    content: string
+    amountPrefix: string | null
+    unitAmount: number | null
+  }>('/app-api/lottery/room/bets/preview', {
+    method: 'POST',
+    body: JSON.stringify({ ...credential, content, page })
+  })
 
 export const sendRoomMessageApi = (
   credential: RoomCredential,

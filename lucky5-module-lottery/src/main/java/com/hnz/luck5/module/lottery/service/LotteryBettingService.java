@@ -32,6 +32,12 @@ public class LotteryBettingService {
     private static final String FIVE_POSITION_TWO_ODD_CODE = "regex5d2";
     private static final String POSITION_LABELS = "头千百十尾个五";
     private static final String AMOUNT_VALUE_PATTERN = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
+    private static final Pattern QUICK_PICK_AMOUNT_SUFFIX = Pattern.compile(
+            "(?:各|=|/|[:：])(" + AMOUNT_VALUE_PATTERN + ")$");
+    private static final Pattern BASIC_AMOUNTS = Pattern.compile(
+            "(?:[大小单双龙虎和]" + AMOUNT_VALUE_PATTERN + ")+");
+    private static final Pattern SINGLE_BASIC_AMOUNT = Pattern.compile(
+            "([大小单双龙虎和])(" + AMOUNT_VALUE_PATTERN + ")");
     private static final Pattern LEGACY_EXPRESSION_CHARACTERS = Pattern.compile(
             "^[0-9X+\\-。头千百十尾个五倒定合含除取现配一二三四两字位走上奖数组值范围排复式全转乘号位置兄弟重复对大小单双龙虎和]+$");
     private static final Pattern EMPTY_POSITION_EXCLUSION = Pattern.compile(
@@ -60,6 +66,13 @@ public class LotteryBettingService {
     public record ParsedCommand(String content, List<ParsedBet> items) {
     }
 
+    public record QuickPickSelection(String selection, BigDecimal amount) {
+    }
+
+    public record QuickPickPreview(List<QuickPickSelection> items, String content, String amountPrefix,
+                                   BigDecimal unitAmount) {
+    }
+
     public record DrawResult(String result, List<Integer> digits, String bigSmall, String oddEven,
                              String dragonTiger) {
     }
@@ -76,35 +89,57 @@ public class LotteryBettingService {
     }
 
     public List<ParsedCommand> parseCommands(String rawContent, List<OddDO> odds) {
+        return parseCommands(rawContent, new BetPricing(odds, false));
+    }
+
+    private List<ParsedCommand> parseCommands(String rawContent, BetPricing pricing) {
+        List<String> commands = splitCommands(rawContent);
         List<ParsedCommand> result = new ArrayList<>();
         int itemCount = 0;
-        for (String command : splitCommands(rawContent)) {
-            List<ParsedBet> items = parseSingle(command, odds);
+        for (String command : commands) {
+            List<ParsedBet> items;
+            try {
+                items = parseSingle(command, pricing);
+            } catch (NoMatchingSelections ignored) {
+                if (pricing.preview() && commands.size() == 1) return List.of();
+                throw exception(BET_CONTENT_INVALID);
+            }
             itemCount += items.size();
             if (itemCount > MAX_COMBINED_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
             result.add(new ParsedCommand(command, items));
         }
-        if (itemCount == 0) throw exception(BET_CONTENT_INVALID);
+        if (itemCount == 0 && !pricing.preview()) throw exception(BET_CONTENT_INVALID);
         return result;
     }
 
-    /**
-     * Expands a quick-pick preview with the owner's enabled plays and rates, but without applying the
-     * final per-bet amount limits. The real room submission always calls {@link #parse(String, List)}
-     * again with the configured limits intact.
-     */
-    public List<ParsedBet> parsePreview(String rawContent, List<OddDO> odds) {
-        List<OddDO> previewOdds = odds.stream().map(source -> {
-            OddDO target = new OddDO();
-            target.setCode(source.getCode());
-            target.setPlay(source.getPlay());
-            target.setItem(source.getItem());
-            target.setRate(source.getRate());
-            target.setSecondaryRate(source.getSecondaryRate());
-            target.setStatus(source.getStatus());
-            return target;
-        }).toList();
-        return parse(rawContent, previewOdds);
+    public QuickPickPreview previewQuickPickInput(String rawContent) {
+        String content = trimCommandSeparators(rawContent);
+        String normalized = normalize(content);
+        Matcher suffix = QUICK_PICK_AMOUNT_SUFFIX.matcher(content);
+        boolean hasSuffix = suffix.find();
+        boolean priced = hasSuffix || BASIC_AMOUNTS.matcher(normalized).matches()
+                || content.chars().anyMatch(c -> c == '各' || c == '=' || c == ':' || c == '：');
+        String amountPrefix = normalized.matches("[大小单双龙虎和]") ? content : content + "各";
+        List<ParsedCommand> commands = parseCommands(priced ? content : amountPrefix + "1", new BetPricing(List.of(), true));
+        List<QuickPickSelection> items = commands.stream().flatMap(command -> command.items().stream())
+                .map(bet -> new QuickPickSelection(bet.selection(), bet.amount())).toList();
+        if (!priced) {
+            return new QuickPickPreview(items, content, amountPrefix, null);
+        }
+
+        if (commands.size() == 1 && !items.isEmpty()) {
+            Matcher basic = SINGLE_BASIC_AMOUNT.matcher(normalized);
+            if (basic.matches()) {
+                return new QuickPickPreview(items, content, basic.group(1), items.get(0).amount());
+            }
+            if (hasSuffix && !content.substring(0, suffix.start()).matches("(?s).*[各=:：].*")) {
+                BigDecimal unitAmount = new BigDecimal(suffix.group(1));
+                if (items.stream().allMatch(item -> item.amount().compareTo(unitAmount) == 0)) {
+                    return new QuickPickPreview(items, content, content.substring(0, suffix.start(1)), unitAmount);
+                }
+            }
+        }
+        return new QuickPickPreview(items, content, null, null);
     }
 
     /**
@@ -114,11 +149,11 @@ public class LotteryBettingService {
         return List.copyOf(splitCommands(rawContent));
     }
 
-    private List<ParsedBet> parseSingle(String rawContent, List<OddDO> odds) {
+    private List<ParsedBet> parseSingle(String rawContent, BetPricing pricing) {
         validateQuickTranslationStructure(normalize(rawContent));
-        List<ParsedBet> quickTranslation = parseQuickTranslation(rawContent, odds);
+        List<ParsedBet> quickTranslation = parseQuickTranslation(rawContent, pricing);
         if (quickTranslation != null) return quickTranslation;
-        List<ParsedBet> fixedGroups = parseFixedPatternGroups(rawContent, odds);
+        List<ParsedBet> fixedGroups = parseFixedPatternGroups(rawContent, pricing);
         if (fixedGroups != null) return fixedGroups;
         String content = expandNumericFixedShorthand(normalizeReverseFixedAlias(
                 normalizeReferenceAmountAlias(normalize(rawContent))));
@@ -151,10 +186,10 @@ public class LotteryBettingService {
                 positioned.append(positions.charAt(index)).append(digits);
             }
             positioned.append("各").append(fourAttributes.group(2));
-            return parseReference(positioned.toString(), odds).stream().map(IndexedBet::bet).toList();
+            return parseReference(positioned.toString(), pricing).stream().map(IndexedBet::bet).toList();
         }
         List<IndexedBet> values = new ArrayList<>();
-        values.addAll(parseReference(content, odds));
+        values.addAll(parseReference(content, pricing));
 
         // A trailing visual filter such as "除小小小大各0.3" is part of a positioning expression, not four
         // standalone 大小 bets. Require a real token boundary so the matcher cannot restart in the middle of a
@@ -165,14 +200,14 @@ public class LotteryBettingService {
         while (groupMatcher.find()) {
             BigDecimal amount = amount(groupMatcher.group(2));
             for (char selection : groupMatcher.group(1).toCharArray()) {
-                values.add(new IndexedBet(groupMatcher.start(), basicBet(String.valueOf(selection), amount, odds)));
+                values.add(new IndexedBet(groupMatcher.start(), basicBet(String.valueOf(selection), amount, pricing)));
             }
         }
 
         Matcher basicMatcher = Pattern.compile("(大|小|单|双|龙|虎|和)(" + AMOUNT_VALUE_PATTERN + ")")
                 .matcher(content);
         while (basicMatcher.find()) {
-            values.add(new IndexedBet(basicMatcher.start(), basicBet(basicMatcher.group(1), amount(basicMatcher.group(2)), odds)));
+            values.add(new IndexedBet(basicMatcher.start(), basicBet(basicMatcher.group(1), amount(basicMatcher.group(2)), pricing)));
         }
 
         Matcher fixedMatcher = Pattern.compile(
@@ -181,7 +216,7 @@ public class LotteryBettingService {
             String selection = fixedMatcher.group(1);
             int count = selection.length();
             values.add(new IndexedBet(fixedMatcher.start(), configuredBet(chineseCount(count) + "定位", selection,
-                    amount(fixedMatcher.group(2)), "regex" + count + "d", odds)));
+                    amount(fixedMatcher.group(2)), "regex" + count + "d", pricing)));
         }
 
         Matcher numberMatcher = Pattern.compile(
@@ -198,7 +233,7 @@ public class LotteryBettingService {
                 default -> "regex4x";
             };
             values.add(new IndexedBet(numberMatcher.start(), configuredBet(play, selection,
-                    amount(numberMatcher.group(2)), code, odds)));
+                    amount(numberMatcher.group(2)), code, pricing)));
         }
 
         Map<String, IndexedBet> unique = new LinkedHashMap<>();
@@ -226,7 +261,7 @@ public class LotteryBettingService {
      * Parses the documented quick-translation grammar before the historical room aliases. When both
      * grammars can read the same text, this grammar deliberately wins.
      */
-    private List<ParsedBet> parseQuickTranslation(String rawContent, List<OddDO> odds) {
+    private List<ParsedBet> parseQuickTranslation(String rawContent, BetPricing pricing) {
         String raw = rawContent == null ? "" : rawContent.trim();
         Matcher reverseSlashAmount = Pattern.compile(
                 "^(.*(?:倒[一二三四]定|[二三四]定倒))/(" + AMOUNT_VALUE_PATTERN + ")$").matcher(raw);
@@ -255,7 +290,7 @@ public class LotteryBettingService {
             boolean allDocumentLines = true;
             for (String line : lines) {
                 if (line.isBlank()) continue;
-                List<ParsedBet> parsedLine = parseQuickTranslationLine(line, perBetAmount, odds);
+                List<ParsedBet> parsedLine = parseQuickTranslationLine(line, perBetAmount, pricing);
                 if (parsedLine == null) {
                     allDocumentLines = false;
                     break;
@@ -267,7 +302,7 @@ public class LotteryBettingService {
             return null;
         }
 
-        List<ParsedBet> parsedLine = parseQuickTranslationLine(rawExpression, perBetAmount, odds);
+        List<ParsedBet> parsedLine = parseQuickTranslationLine(rawExpression, perBetAmount, pricing);
         if (parsedLine != null) return parsedLine;
         if (rawExpression.matches(".*[，,、；;].*") && !rawExpression.contains("*")) {
             throw exception(BET_CONTENT_INVALID);
@@ -276,7 +311,7 @@ public class LotteryBettingService {
     }
 
     private List<ParsedBet> parseQuickTranslationLine(String rawExpression, BigDecimal perBetAmount,
-                                                       List<OddDO> odds) {
+                                                       BetPricing pricing) {
         String[] pieces = rawExpression.split("[，,、；;\\s]+", -1);
         if (pieces.length > 1) {
             List<DocBase> direct = new ArrayList<>();
@@ -293,7 +328,7 @@ public class LotteryBettingService {
             }
             if (allDirect && !direct.isEmpty()) {
                 List<ParsedBet> result = new ArrayList<>();
-                for (DocBase base : direct) result.addAll(documentBets(base, perBetAmount, odds));
+                for (DocBase base : direct) result.addAll(documentBets(base, perBetAmount, pricing));
                 return result;
             }
             boolean allIndependentDocumentExpressions = Arrays.stream(pieces)
@@ -306,16 +341,15 @@ public class LotteryBettingService {
         String expression = normalizeQuickTranslation(rawExpression);
         DocBase implicitTailBranch = parseLegacyImplicitTailPositionBranch(expression);
         if (implicitTailBranch != null) {
-            return documentBets(implicitTailBranch, perBetAmount, odds);
+            return documentBets(implicitTailBranch, perBetAmount, pricing);
         }
         DocBase base = parseDocumentBase(expression);
         if (base == null) return null;
         String filters = expression.substring(base.consumed());
         if (!validateDocumentFilters(filters)) return null;
         List<String> selections = applyFilters(base.selections(), expression);
-        if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
         return documentBets(new DocBase(selections, base.play(), base.code(), expression.length()),
-                perBetAmount, odds);
+                perBetAmount, pricing);
     }
 
     /**
@@ -344,16 +378,15 @@ public class LotteryBettingService {
         String branchExpression = mode.group() + filters + "除" + tail.group(1);
         int count = CHINESE_COUNT.get(mode.group(1).charAt(0));
         List<String> selections = applyFilters(fullFixedSpace(count), branchExpression);
-        if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", expression.length());
     }
 
-    private List<ParsedBet> documentBets(DocBase base, BigDecimal amount, List<OddDO> odds) {
-        if (base.selections().isEmpty()) throw exception(BET_CONTENT_INVALID);
-        OddDO odd = configuredOdd(base.code(), amount, odds);
+    private List<ParsedBet> documentBets(DocBase base, BigDecimal amount, BetPricing pricing) {
+        BigDecimal rate = pricing.configuredRate(base.code(), amount);
+        if (base.selections().isEmpty()) throw new NoMatchingSelections();
         List<String> selections = new ArrayList<>(new java.util.TreeSet<>(base.selections()));
         if (selections.size() > MAX_SINGLE_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
-        return selections.stream().map(selection -> new ParsedBet(base.play(), selection, amount, odd.getRate()))
+        return selections.stream().map(selection -> new ParsedBet(base.play(), selection, amount, rate))
                 .toList();
     }
 
@@ -537,6 +570,14 @@ public class LotteryBettingService {
     }
 
     private DocBase parseDocumentBase(String expression) {
+        Matcher fiveReverse = Pattern.compile("^([0-9]+)倒五位二定").matcher(expression);
+        if (fiveReverse.find()) {
+            String inventory = fiveReverse.group(1);
+            if (inventory.length() < 2) throw exception(BET_CONTENT_INVALID);
+            return new DocBase(reverseFixedSpace(inventory, 2, 5, true), "五位二定",
+                    FIVE_POSITION_TWO_ODD_CODE, fiveReverse.end());
+        }
+
         Matcher implicitUpper = Pattern.compile("^([0-9]+)上奖(?:(\\d+)组)?$").matcher(expression);
         if (implicitUpper.matches()) {
             String upperDigits = implicitUpper.group(1);
@@ -777,9 +818,20 @@ public class LotteryBettingService {
         if (playToken == null) {
             addImplicitPositionSumSlots(groups, expression.substring(cursor));
         }
-        int count = playToken == null ? Math.max(2, groups.size())
-                : CHINESE_COUNT.get(playToken.charAt(0));
-        if (groups.size() > count) throw exception(BET_CONTENT_INVALID);
+        // A lone digit with its position is 一定位. Legacy multi-digit pools still default to 二定位.
+        int minimumPositions = expression.matches("[千百十个][0-9]|[0-9][千百十个]") ? 1 : 2;
+        int count = playToken == null ? Math.max(minimumPositions, groups.size()) : CHINESE_COUNT.get(playToken.charAt(0));
+        if (groups.size() > count) {
+            // Four distinct positions with one digit each can explicitly choose two or three slots.
+            if (!expression.matches("(?:[千百十个][0-9]){4}[二三]定")) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+            List<String> selections = new ArrayList<>();
+            for (List<Integer> positions : choosePositions(count)) {
+                expandCartesian(positions, groups, 0, "XXXX".toCharArray(), selections);
+            }
+            return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
+        }
         boolean upperPrize = expression.substring(cursor).startsWith("上奖");
         List<String> selections = expandDocumentPositionGroups(groups, count, upperPrize);
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
@@ -949,7 +1001,7 @@ public class LotteryBettingService {
         return true;
     }
 
-    private List<ParsedBet> parseFixedPatternGroups(String rawContent, List<OddDO> odds) {
+    private List<ParsedBet> parseFixedPatternGroups(String rawContent, BetPricing pricing) {
         String content = rawContent == null ? "" : rawContent.trim();
         if (!content.contains("*") && !content.matches(
                 "(?s)(?:[0-9]{4}[.、/,，@；;\\s]+)+[0-9]{4}各" + AMOUNT_VALUE_PATTERN + "[；;]?")) {
@@ -966,7 +1018,7 @@ public class LotteryBettingService {
             int fixedCount = (int) group.chars().filter(Character::isDigit).count();
             if (fixedCount == 0) throw exception(BET_CONTENT_INVALID);
             result.add(configuredBet(chineseCount(fixedCount) + "定位", group.replace('*', 'X'),
-                    perBetAmount, "regex" + fixedCount + "d", odds));
+                    perBetAmount, "regex" + fixedCount + "d", pricing));
             if (result.size() > MAX_SINGLE_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
         }
         return result;
@@ -1032,7 +1084,7 @@ public class LotteryBettingService {
         return false;
     }
 
-    private List<IndexedBet> parseReference(String content, List<OddDO> odds) {
+    private List<IndexedBet> parseReference(String content, BetPricing pricing) {
         Matcher amountMatcher = Pattern.compile("各(" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
         if (!amountMatcher.find()) return List.of();
         String expression = content.substring(0, amountMatcher.start());
@@ -1054,7 +1106,7 @@ public class LotteryBettingService {
             String openDigits = positionedWalk.group(5);
             int count = CHINESE_COUNT.get(positionedWalk.group(6).charAt(0));
             if (openDigits.length() < count - 1) throw exception(BET_CONTENT_INVALID);
-            OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
+            BigDecimal rate = pricing.configuredRate("regex" + count + "d", amount);
             List<String> arrangements = new ArrayList<>();
             multisetArrangements(openDigits, count - 1, new StringBuilder(),
                     new boolean[openDigits.length()], arrangements);
@@ -1074,8 +1126,7 @@ public class LotteryBettingService {
                 }
             }
             List<String> selections = applyFilters(new ArrayList<>(values), expression);
-            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
-            return indexed(selections, chineseCount(count) + "定位", amount, odd.getRate(), content.length());
+            return indexed(selections, chineseCount(count) + "定位", amount, rate, content.length());
         }
         if (expression.indexOf('走') >= 0 || expression.indexOf('移') >= 0) {
             // Preserve the legacy unpositioned 前池走后池 form below, but reject malformed
@@ -1088,7 +1139,7 @@ public class LotteryBettingService {
 
         if (expression.contains("五位二定") || expression.matches("(?s).*(?:千|百|十|个)[0-9]+五[0-9]+.*")
                 || expression.matches("(?s).*五[0-9]+(?:千|百|十|个)[0-9]+.*")) {
-            OddDO odd = configuredOdd(FIVE_POSITION_TWO_ODD_CODE, amount, odds);
+            BigDecimal rate = pricing.configuredRate(FIVE_POSITION_TWO_ODD_CODE, amount);
             int modeAt = expression.indexOf("五位二定");
             String before = modeAt < 0 ? expression : expression.substring(0, modeAt);
             String after = modeAt < 0 ? "" : expression.substring(modeAt + "五位二定".length());
@@ -1103,6 +1154,8 @@ public class LotteryBettingService {
                 selections = reverseFixedSpace(reverse.group(1), 2, 5, true);
             } else if (excludedReverse.find()) {
                 selections = fullFiveTwoSpace(chars(DIGITS));
+            } else if (source.startsWith("倒") || source.startsWith("全倒")) {
+                throw exception(BET_CONTENT_INVALID);
             } else {
                 // Preserve the legacy word order: once the mode token follows a positioned pool,
                 // trailing text is filter text rather than another position declaration.
@@ -1114,16 +1167,15 @@ public class LotteryBettingService {
                         : expandFiveTwoPositionExpression(groups);
             }
             selections = applyFilters(selections, expression);
-            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
             return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), "五位二定",
-                    amount, odd.getRate(), content.length());
+                    amount, rate, content.length());
         }
 
         Matcher currentMatcher = Pattern.compile("([二三四])(?:字)?现").matcher(expression);
         if (currentMatcher.find()) {
             int count = CHINESE_COUNT.get(currentMatcher.group(1).charAt(0));
             String code = "regex" + count + "x";
-            OddDO odd = configuredOdd(code, amount, odds);
+            BigDecimal rate = pricing.configuredRate(code, amount);
             List<String> selections = currentBaseSelections(expression, currentMatcher, count);
             Matcher fullReverse = Pattern.compile("全倒([0-9]+)").matcher(expression);
             if (fullReverse.find()) {
@@ -1139,7 +1191,7 @@ public class LotteryBettingService {
                 selections.removeIf(selection -> !allowed.contains(selection));
             }
             selections = applyFilters(selections, expression);
-            return indexed(selections, chineseCount(count) + "字现", amount, odd.getRate(), content.length());
+            return indexed(selections, chineseCount(count) + "字现", amount, rate, content.length());
         }
 
         Matcher inventoryPaired = Pattern.compile(
@@ -1147,26 +1199,24 @@ public class LotteryBettingService {
                 .matcher(expression);
         if (inventoryPaired.find()) {
             int count = CHINESE_COUNT.get(inventoryPaired.group(3).charAt(0));
-            OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
+            BigDecimal rate = pricing.configuredRate("regex" + count + "d", amount);
             RotatedFixed paired = new RotatedFixed(Arrays.stream(inventoryPaired.group(2).split("配"))
                     .map(this::chars).toList(), count, false);
             List<String> selections = reverseFixedSpace(inventoryPaired.group(1), count, 4, false);
             selections = applyRotatedFixedFilter(applyFilters(selections, expression), paired);
-            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
             return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), chineseCount(count) + "定位",
-                    amount, odd.getRate(), content.length());
+                    amount, rate, content.length());
         }
 
         MixedPositionRotatedFixed mixedPositionRotatedFixed = extractMixedPositionRotatedFixed(expression);
         if (mixedPositionRotatedFixed != null) {
-            OddDO odd = configuredOdd("regex4d", amount, odds);
+            BigDecimal rate = pricing.configuredRate("regex4d", amount);
             List<String> selections = expandPositionExpression(
                     mixedPositionRotatedFixed.positionExpression() + "四定", 4);
             selections = applyFilters(selections, expression);
             selections = applyRotatedFixedFilter(selections, mixedPositionRotatedFixed.rotatedFixed());
-            if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
             return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), "四定位",
-                    amount, odd.getRate(), content.length());
+                    amount, rate, content.length());
         }
 
         RotatedFixed rotatedFixed = extractRotatedFixed(expression);
@@ -1174,7 +1224,7 @@ public class LotteryBettingService {
         Matcher reverseMatcher = Pattern.compile("([0-9]+)(?:全)?倒([一二三四])定").matcher(expression);
         if (reverseMatcher.find()) {
             int count = CHINESE_COUNT.get(reverseMatcher.group(2).charAt(0));
-            OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
+            BigDecimal rate = pricing.configuredRate("regex" + count + "d", amount);
             List<String> arrangements = new ArrayList<>();
             multisetArrangements(reverseMatcher.group(1), count, new StringBuilder(), new boolean[reverseMatcher.group(1).length()], arrangements);
             Set<String> values = new LinkedHashSet<>();
@@ -1194,14 +1244,14 @@ public class LotteryBettingService {
                 selections = applyRotatedFixedFilter(selections, paired);
             }
             return indexed(selections, chineseCount(count) + "定位",
-                    amount, odd.getRate(), content.length());
+                    amount, rate, content.length());
         }
 
         // 旧指令“前池走后池三定”按后池展开，前池不是可下注号码池。
         Matcher poolMatcher = Pattern.compile("^(?:[0-9]+走)?([0-9]+)([二三四])定").matcher(expression);
         if (poolMatcher.find()) {
             int count = CHINESE_COUNT.get(poolMatcher.group(2).charAt(0));
-            OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
+            BigDecimal rate = pricing.configuredRate("regex" + count + "d", amount);
             List<String> arrangements = new ArrayList<>();
             multisetArrangements(poolMatcher.group(1), count, new StringBuilder(),
                     new boolean[poolMatcher.group(1).length()], arrangements);
@@ -1214,7 +1264,7 @@ public class LotteryBettingService {
                 }
             }
             return indexed(applyFilters(new ArrayList<>(values), expression), chineseCount(count) + "定位",
-                    amount, odd.getRate(), content.length());
+                    amount, rate, content.length());
         }
 
         String structuralRemainder = expression.replaceAll("(?:取|除)配[0-9]+(?:配[0-9]+)*", "");
@@ -1225,15 +1275,14 @@ public class LotteryBettingService {
             throw exception(BET_CONTENT_INVALID);
         }
         int count = rotatedFixed == null ? detectFixedCount(expression) : rotatedFixed.count();
-        OddDO odd = configuredOdd("regex" + count + "d", amount, odds);
+        BigDecimal rate = pricing.configuredRate("regex" + count + "d", amount);
         List<String> selections = rotatedFixed == null
                 ? expandPositionExpression(expression, count)
                 : fullFixedSpace(count);
         selections = applyFilters(selections, expression);
         if (rotatedFixed != null) selections = applyRotatedFixedFilter(selections, rotatedFixed);
-        if (selections.isEmpty()) throw exception(BET_CONTENT_INVALID);
         return indexed(new ArrayList<>(new java.util.TreeSet<>(selections)), chineseCount(count) + "定位",
-                amount, odd.getRate(), content.length());
+                amount, rate, content.length());
     }
 
     private List<String> expandPositionExpression(String expression, int count) {
@@ -1460,8 +1509,11 @@ public class LotteryBettingService {
             return result;
         }
 
-        Matcher paired = Pattern.compile("^(取|除)?([0-9]+(?:配[0-9]+)+)$").matcher(before);
-        if (!paired.matches()) return full;
+        Matcher paired = Pattern.compile("^(取|除)?配?([0-9]+(?:配[0-9]+)+)$").matcher(before);
+        if (!paired.matches()) {
+            if (before.matches("^(?:取|除)?配.*")) throw exception(BET_CONTENT_INVALID);
+            return full;
+        }
         List<String> pools = Arrays.asList(paired.group(2).split("配"));
         if (pools.size() != count) throw exception(BET_CONTENT_INVALID);
         Set<String> matched = new LinkedHashSet<>();
@@ -1936,8 +1988,10 @@ public class LotteryBettingService {
     }
 
     private boolean matchesAttributePattern(String value, String pattern, boolean requireBlankX) {
-        if (pattern.length() > value.length()) return false;
-        for (int index = 0; index < pattern.length(); index++) {
+        int comparedLength = Math.min(value.length(), pattern.length());
+        // 字现仍用四位筛选模板，超出号码长度的空位只能是占位符。
+        if (pattern.substring(comparedLength).chars().anyMatch(item -> item != '+' && item != 'X')) return false;
+        for (int index = 0; index < comparedLength; index++) {
             char digit = value.charAt(index);
             if (pattern.charAt(index) == '+') continue;
             if (pattern.charAt(index) == 'X') {
@@ -2116,38 +2170,44 @@ public class LotteryBettingService {
         throw exception(BET_CONTENT_INVALID);
     }
 
-    private ParsedBet basicBet(String selection, BigDecimal amount, List<OddDO> odds) {
+    private ParsedBet basicBet(String selection, BigDecimal amount, BetPricing pricing) {
         String play = "大小".contains(selection) ? "大小" : "单双".contains(selection) ? "单双" : "龙虎";
         if ("龙虎".equals(play)) {
             String code = "和".equals(selection) ? "regexh" : "regexlh";
-            return configuredBet(play, selection, amount, code, odds);
+            return configuredBet(play, selection, amount, code, pricing);
         }
-        OddDO configured = odds.stream().filter(item -> "启用".equals(item.getStatus())
-                && (selection.equals(item.getItem()) || selection.equals(item.getPlay()))).findFirst().orElse(null);
-        return new ParsedBet(play, selection, amount,
-                configured == null ? new BigDecimal("1.98") : configured.getRate());
+        return new ParsedBet(play, selection, amount, pricing.basicRate(selection));
     }
 
-    private ParsedBet configuredBet(String play, String selection, BigDecimal amount, String code, List<OddDO> odds) {
-        OddDO odd = configuredOdd(code, amount, odds);
-        return new ParsedBet(play, selection, amount, odd.getRate());
+    private ParsedBet configuredBet(String play, String selection, BigDecimal amount, String code, BetPricing pricing) {
+        return new ParsedBet(play, selection, amount, pricing.configuredRate(code, amount));
     }
 
-    private OddDO configuredOdd(String code, BigDecimal amount, List<OddDO> odds) {
-        OddDO odd = odds.stream().filter(item -> code.equals(item.getCode())).findFirst().orElse(null);
-        if (odd == null && FIVE_POSITION_TWO_ODD_CODE.equals(code)) {
-            // Existing owners created before the dedicated setting was introduced inherit 二定位
-            // until the idempotent data repair adds their independent 五位二定 row.
-            odd = odds.stream().filter(item -> "regex2d".equals(item.getCode())).findFirst().orElse(null);
+    private record BetPricing(List<OddDO> odds, boolean preview) {
+
+        private BigDecimal basicRate(String selection) {
+            if (preview) return null;
+            OddDO configured = odds.stream().filter(item -> "启用".equals(item.getStatus())
+                    && (selection.equals(item.getItem()) || selection.equals(item.getPlay()))).findFirst().orElse(null);
+            return configured == null ? new BigDecimal("1.98") : configured.getRate();
         }
-        if (odd == null || !"启用".equals(odd.getStatus()) || odd.getRate() == null || odd.getRate().signum() <= 0) {
-            throw exception(PLAY_TYPE_DISABLED);
+
+        private BigDecimal configuredRate(String code, BigDecimal amount) {
+            if (preview) return null;
+            OddDO odd = odds.stream().filter(item -> code.equals(item.getCode())).findFirst().orElse(null);
+            if (odd == null && FIVE_POSITION_TWO_ODD_CODE.equals(code)) {
+                // Legacy owners can inherit 二定位 until they have a dedicated 五位二定 row.
+                odd = odds.stream().filter(item -> "regex2d".equals(item.getCode())).findFirst().orElse(null);
+            }
+            if (odd == null || !"启用".equals(odd.getStatus()) || odd.getRate() == null || odd.getRate().signum() <= 0) {
+                throw exception(PLAY_TYPE_DISABLED);
+            }
+            if (odd.getMinLimit() != null && amount.compareTo(odd.getMinLimit()) < 0
+                    || odd.getMaxLimit() != null && amount.compareTo(odd.getMaxLimit()) > 0) {
+                throw exception(BET_LIMIT_INVALID);
+            }
+            return odd.getRate();
         }
-        if (odd.getMinLimit() != null && amount.compareTo(odd.getMinLimit()) < 0
-                || odd.getMaxLimit() != null && amount.compareTo(odd.getMaxLimit()) > 0) {
-            throw exception(BET_LIMIT_INVALID);
-        }
-        return odd;
     }
 
     private BigDecimal amount(String value) {
@@ -2163,7 +2223,7 @@ public class LotteryBettingService {
     }
 
     private List<String> splitCommands(String rawContent) {
-        String value = rawContent == null ? "" : rawContent.trim();
+        String value = trimCommandSeparators(rawContent);
         if (value.isEmpty()) return List.of(value);
         List<String> inheritedMultilineCommands = splitInheritedMultilineCommands(value);
         if (inheritedMultilineCommands != null) return inheritedMultilineCommands;
@@ -2197,6 +2257,10 @@ public class LotteryBettingService {
         String remaining = value.substring(start).replaceAll(separatorPattern, "");
         if (!remaining.isEmpty() || commands.size() <= 1) return List.of(value);
         return commands;
+    }
+
+    private String trimCommandSeparators(String rawContent) {
+        return rawContent == null ? "" : rawContent.trim().replaceFirst("[，,、；;\\s]+$", "");
     }
 
     /**
@@ -2273,7 +2337,9 @@ public class LotteryBettingService {
 
     private String normalizeLegacyGrammar(String value) {
         String normalized = normalizeHyphenatedOppositePairs(value)
-                .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2");
+                .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
+                .replaceFirst("^([0-9]+(?:全)?倒[二三四])字定", "$1定")
+                .replaceFirst("^([0-9]{4})四(?:字)?定(?=各|=|$)", "$1倒四定");
         boolean leadingSharedPositionPool = Pattern.compile(
                 "^(?:头|千|百|十|尾|个|五){2,5}[0-9]+")
                 .matcher(normalized).find();
@@ -2282,7 +2348,7 @@ public class LotteryBettingService {
                     "(取|除)([0-9]+)(头|千|百|十|尾|个|五)", "$1$3$2");
         }
         normalized = normalized
-                .replaceAll("除双(?![大小单双重])", "除双重")
+                .replaceAll("除双(?![大小单双重X+])", "除双重")
                 .replaceAll("排(?!除)(?=\\d)", "排除")
                 .replace("除取", "取");
         Matcher modeBeforePositionWalk = Pattern.compile(
@@ -2421,7 +2487,7 @@ public class LotteryBettingService {
             return matcher.group(1) + "倒" + matcher.group(2) + "定" + matcher.group(3);
         }
         Matcher implicitFour = Pattern.compile(
-                "^([0-9]+)(?:全)?倒(?![一二三四]定|配)(.*各" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
+                "^([0-9]+)(?:全)?倒(?![一二三四]定|五位二定|配)(.*各" + AMOUNT_VALUE_PATTERN + ")$").matcher(content);
         if (implicitFour.matches()) {
             return implicitFour.group(1) + "倒四定" + implicitFour.group(2);
         }
@@ -2429,9 +2495,9 @@ public class LotteryBettingService {
     }
 
     private String normalizeModeBeforePoolReverse(String content) {
-        Matcher matcher = Pattern.compile("^([二三四])定(?:全)?倒([0-9]+)(.*)$").matcher(content);
+        Matcher matcher = Pattern.compile("^([二三四]定|五位二定)(?:全)?倒([0-9]+)(.*)$").matcher(content);
         return matcher.matches()
-                ? matcher.group(2) + "倒" + matcher.group(1) + "定" + matcher.group(3)
+                ? matcher.group(2) + "倒" + matcher.group(1) + matcher.group(3)
                 : content;
     }
 
@@ -2453,6 +2519,7 @@ public class LotteryBettingService {
     }
 
     private List<IndexedBet> indexed(List<String> selections, String play, BigDecimal amount, BigDecimal odds, int index) {
+        if (selections.isEmpty()) throw new NoMatchingSelections();
         return selections.stream().map(selection -> new IndexedBet(index,
                 new ParsedBet(play, selection, amount, odds))).toList();
     }
@@ -2583,6 +2650,9 @@ public class LotteryBettingService {
     }
 
     private record DocBase(List<String> selections, String play, String code, int consumed) {
+    }
+
+    private static final class NoMatchingSelections extends RuntimeException {
     }
 
     private record RotatedFixed(List<Set<Character>> pools, int count, boolean exclude) {

@@ -3772,15 +3772,22 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     public Map<String, Object> previewRoomBet(LotteryRoomReqVO.PreviewBet reqVO) {
         return TenantUtils.execute(reqVO.getTenantId(), () -> {
-            MemberDO member = requireRoomAccess(reqVO).member();
-            List<LotteryBettingService.ParsedBet> items = bettingService.parsePreview(reqVO.getContent(),
-                    getEffectiveOdds(member.getUserId()));
-            int previewLimit = 500;
-            return map("count", items.size(), "total", money(items.stream().map(LotteryBettingService.ParsedBet::amount)
+            requireRoomAccess(reqVO);
+            LotteryBettingService.QuickPickPreview preview = bettingService.previewQuickPickInput(reqVO.getContent());
+            List<LotteryBettingService.QuickPickSelection> items = preview.items();
+            int pageSize = 500;
+            int pageCount = Math.max(1, (items.size() + pageSize - 1) / pageSize);
+            int page = Math.min(value(reqVO.getPage(), 1), pageCount);
+            int first = (page - 1) * pageSize;
+            int end = Math.min(first + pageSize, items.size());
+            return map("count", items.size(), "total", money(items.stream().map(LotteryBettingService.QuickPickSelection::amount)
                             .reduce(ZERO, BigDecimal::add)),
-                    "selections", items.stream().limit(previewLimit)
-                            .map(LotteryBettingService.ParsedBet::selection).toList(),
-                    "selectionsTruncated", items.size() > previewLimit);
+                    "page", page, "pageSize", pageSize,
+                    "content", preview.content(), "amountPrefix", preview.amountPrefix(),
+                    "unitAmount", preview.unitAmount(),
+                    "selections", items.subList(first, end).stream()
+                            .map(LotteryBettingService.QuickPickSelection::selection).toList(),
+                    "selectionsTruncated", items.size() > pageSize);
         });
     }
 

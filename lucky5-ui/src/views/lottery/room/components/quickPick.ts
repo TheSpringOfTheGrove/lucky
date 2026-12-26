@@ -129,7 +129,7 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
     if (pools.some(Boolean)) {
       if (pools.some((item) => !item))
         throw new Error(`${definition.label}需要填写 ${definition.count} 组配数`)
-      return `${form.rotationAction === '除' ? '除' : ''}${pools.join('配')}${definition.command}`
+      return `${form.rotationAction === '除' ? '除' : ''}配${pools.join('配')}${definition.command}`
     }
     if (!hasFilters(form)) throw new Error('请填写配数或筛选条件')
     return definition.command
@@ -149,8 +149,9 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
   }
   if (allTurn) {
     if (groups.length) throw new Error('定位号码和全转号码不能同时填写')
-    const fixedCommand = definition.kind === 'fifth' ? '二定' : definition.command
-    return `${allTurn}全倒${fixedCommand}`
+    return definition.kind === 'fifth'
+      ? `${definition.command}全倒${allTurn}`
+      : `${allTurn}全倒${definition.command}`
   }
   if (groups.length) {
     if (!form.positionAction) throw new Error('请选择定位置的取或除')
@@ -170,7 +171,7 @@ const buildAttributeFilters = (definition: QuickPickDefinition, form: QuickPickF
     for (const attribute of ['单', '双', '大', '小'] as const) {
       const rule = form.attributes[attribute]
       if (rule.action !== action) continue
-      const pattern = Array.from({ length: definition.positionCount }, () => '+')
+      const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
       for (const position of rule.positions) {
         const index = positions.indexOf(position)
         if (index >= 0) pattern[index] = attribute
@@ -180,6 +181,13 @@ const buildAttributeFilters = (definition: QuickPickDefinition, form: QuickPickF
   }
   return filters.join('')
 }
+
+export const hasQuickPickMultiplierBase = (definition: QuickPickDefinition, form: QuickPickForm) =>
+  (Boolean(form.positionAction) &&
+    quickPickPositions(definition).some((position) => uniqueDigits(form.positions[position]))) ||
+  (Boolean(form.rotationAction) &&
+    form.pools.slice(0, definition.count).every((pool) => uniqueDigits(pool))) ||
+  Boolean(rawDigits(form.allTurn) || uniqueDigits(form.complex))
 
 export const buildQuickPickExpression = (definition: QuickPickDefinition, form: QuickPickForm) => {
   const positions = quickPickPositions(definition)
@@ -194,18 +202,7 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
     if (definition.kind === 'fifth' && form.multiplierPositions.includes('五')) {
       throw new Error('五位二定的第五位不能作为乘号位置')
     }
-    const hasPositionBase =
-      Boolean(form.positionAction) &&
-      positions.some((position) => uniqueDigits(form.positions[position]))
-    const hasRotationBase =
-      Boolean(form.rotationAction) &&
-      form.pools.slice(0, definition.count).every((pool) => uniqueDigits(pool))
-    if (
-      !hasPositionBase &&
-      !hasRotationBase &&
-      !rawDigits(form.allTurn) &&
-      !uniqueDigits(form.complex)
-    ) {
+    if (!hasQuickPickMultiplierBase(definition, form)) {
       throw new Error('乘号位置需先填写定位、配数全转、全转或复式号码')
     }
   }

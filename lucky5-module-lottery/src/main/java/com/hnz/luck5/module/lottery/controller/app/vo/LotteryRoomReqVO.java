@@ -47,6 +47,9 @@ public final class LotteryRoomReqVO {
         @NotBlank
         @Size(max = 2000)
         private String content;
+
+        @Positive
+        private Integer page;
     }
 
     @Data

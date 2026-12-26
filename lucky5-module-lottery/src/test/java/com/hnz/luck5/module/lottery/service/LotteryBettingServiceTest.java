@@ -885,7 +885,7 @@ class LotteryBettingServiceTest {
 
     @Test
     void supportsLegacyQuickPickPositionPoolsAndFifthBallPairs() {
-        assertThatThrownBy(() -> service.parse("千1百2十3个4二定各1", odds))
+        assertThatThrownBy(() -> service.parse("千12百2十3个4二定各1", odds))
                 .hasMessageContaining("无法识别");
         assertThat(service.parse("百12五34五位二定各1", odds))
                 .extracting(LotteryBettingService.ParsedBet::selection)
@@ -1325,6 +1325,95 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void fifthPositionFullRotationUsesTheSameInventoryInBothWordOrders() {
+        List<LotteryBettingService.ParsedBet> expected = service.parse("1234全倒五位二定各1", odds);
+
+        assertThat(expected).hasSize(48).allSatisfy(item -> {
+            assertThat(item.play()).isEqualTo("五位二定");
+            assertThat(item.selection()).matches("[1234X]{4}[1234]");
+            assertThat(item.odds()).isEqualByComparingTo("88");
+        });
+        assertThat(service.parse("五位二定全倒1234各1", odds)).isEqualTo(expected);
+        assertThat(service.previewQuickPickInput("五位二定全倒1234各1").items())
+                .isEqualTo(quickPickSelections(expected));
+        assertThat(service.parse("五位二定全倒0012各1", odds)).hasSize(28);
+        assertThat(service.parse("五位二定全倒1234取千五合5各1", odds)).hasSize(4);
+        assertThatThrownBy(() -> service.parse("五位二定全倒各1", odds))
+                .hasMessage("下注内容无法识别");
+    }
+
+    @Test
+    void quickPickPreviewDistinguishesNoSelectionsFromInvalidText() {
+        String noSelections = "五位二定取千五合5百五合7各1";
+
+        assertThat(service.previewQuickPickInput(noSelections).items()).isEmpty();
+        assertThat(service.previewQuickPickInput("千1百2二定排除1各1").items()).isEmpty();
+        assertThatThrownBy(() -> service.parse(noSelections, odds)).hasMessage("下注内容无法识别");
+        assertThatThrownBy(() -> service.previewQuickPickInput("无法识别各1")).hasMessage("下注内容无法识别");
+    }
+
+    @Test
+    void quickPickUsesTheSameAmountAndSeparatorRulesAsSubmission() {
+        for (String content : List.of("123*\n*123\n7*89\n**78各1；", "123/1;456/1;564/1;",
+                "5679各1.1 9765各1", "123/1;456/1")) {
+            LotteryBettingService.QuickPickPreview preview = service.previewQuickPickInput(content);
+            assertThat(preview.items()).as(content).isNotEmpty().isEqualTo(quickPickSelections(service.parse(content, odds)))
+                    .isEqualTo(quickPickSelections(service.parse(preview.content(), odds)));
+        }
+        LotteryBettingService.QuickPickPreview mixed = service.previewQuickPickInput("5679各1.1 9765各1");
+        assertThat(mixed.amountPrefix()).isNull();
+        assertThat(mixed.unitAmount()).isNull();
+        assertThat(mixed.items()).extracting(LotteryBettingService.QuickPickSelection::amount)
+                .containsExactly(new BigDecimal("1.1"), BigDecimal.ONE);
+        assertThat(service.previewQuickPickInput("123/1;456/1").amountPrefix()).isNull();
+    }
+
+    @Test
+    void quickPickKeepsEditableAmountsForUnpricedTextAndSinglePrices() {
+        LotteryBettingService.QuickPickPreview unpriced = service.previewQuickPickInput("千12百34二定；");
+        assertThat(unpriced.amountPrefix()).isEqualTo("千12百34二定各");
+        assertThat(unpriced.unitAmount()).isNull();
+        assertThat(unpriced.items()).hasSize(4);
+
+        LotteryBettingService.QuickPickPreview single = service.previewQuickPickInput("千12百34二定各0.3；");
+        assertThat(single.amountPrefix()).isEqualTo("千12百34二定各");
+        assertThat(single.unitAmount()).isEqualByComparingTo("0.3");
+        assertThat(single.items()).isEqualTo(quickPickSelections(service.parse(single.content(), odds)));
+
+        LotteryBettingService.QuickPickPreview basic = service.previewQuickPickInput("大1");
+        assertThat(basic.amountPrefix()).isEqualTo("大");
+        assertThat(basic.unitAmount()).isEqualByComparingTo("1");
+        assertThat(basic.items()).isEqualTo(quickPickSelections(service.parse("大1", odds)));
+        assertThatThrownBy(() -> service.previewQuickPickInput("1234=1-2；"))
+                .hasMessage("下注内容无法识别");
+    }
+
+    private List<LotteryBettingService.QuickPickSelection> quickPickSelections(List<LotteryBettingService.ParsedBet> bets) {
+        return bets.stream().map(bet -> new LotteryBettingService.QuickPickSelection(bet.selection(), bet.amount()))
+                .toList();
+    }
+
+    @Test
+    void supportsTheDocumentedLegacyRotationAndSingleDigitPositionChoices() {
+        assertThat(service.parse("1234四定各1", odds)).hasSize(24)
+                .isEqualTo(service.parse("1234全倒四定各1", odds));
+        assertThat(service.parse("123全倒二字定各1", odds)).hasSize(36)
+                .isEqualTo(service.parse("123全倒二定各1", odds));
+        assertThat(service.parse("千1百2十3个4二定各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .containsExactly("12XX", "1X3X", "1XX4", "X23X", "X2X4", "XX34");
+        assertThat(service.parse("千1百2十3个4三定各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .containsExactly("123X", "12X4", "1X34", "X234");
+        assertThat(service.parse("头1百2十3尾4三字定各1", odds))
+                .isEqualTo(service.parse("千1百2十3个4三定各1", odds));
+        assertThatThrownBy(() -> service.parse("千1百2十3个4二定含1各1", odds))
+                .hasMessage("下注内容无法识别");
+        assertThatThrownBy(() -> service.parse("千12百2十3个4三定各1", odds))
+                .hasMessage("下注内容无法识别");
+    }
+
+    @Test
     void fifthPositionTwoFallsBackToTwoPositionOddsForExistingOwners() {
         List<OddDO> legacyOdds = odds.stream().filter(item -> !"regex5d2".equals(item.getCode())).toList();
 
@@ -1333,17 +1422,39 @@ class LotteryBettingServiceTest {
     }
 
     @Test
-    void quickPickPreviewIgnoresAmountLimitsButKeepsPlayAvailability() {
+    void quickPickPreviewWorksIndependentlyOfPlayAvailabilityAndAmountLimits() {
         OddDO limited = odd("regex2d", "二定位", "96");
         limited.setMinLimit(new BigDecimal("100"));
 
         assertThatThrownBy(() -> service.parse("千1百2二定各1", List.of(limited)))
                 .isInstanceOf(RuntimeException.class);
-        assertThat(service.parsePreview("千1百2二定各1", List.of(limited))).hasSize(1);
+        assertThat(service.previewQuickPickInput("千1百2二定各1").items())
+                .containsExactly(new LotteryBettingService.QuickPickSelection("12XX", BigDecimal.ONE));
 
-        limited.setStatus("停用");
-        assertThatThrownBy(() -> service.parsePreview("千1百2二定各1", List.of(limited)))
-                .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> service.parse("龙虎和各100", odds)).hasMessage("当前配置未开放该玩法");
+        assertThatThrownBy(() -> service.parse("龙50", List.of())).hasMessage("当前配置未开放该玩法");
+        assertThat(service.previewQuickPickInput("龙虎和各100").items())
+                .extracting(LotteryBettingService.QuickPickSelection::selection).containsExactly("龙", "虎", "和");
+        assertThat(service.previewQuickPickInput("龙50").items())
+                .extracting(LotteryBettingService.QuickPickSelection::selection).containsExactly("龙");
+        assertThat(service.previewQuickPickInput("和50").items())
+                .extracting(LotteryBettingService.QuickPickSelection::selection).containsExactly("和");
+        LotteryBettingService.QuickPickPreview unpriced = service.previewQuickPickInput("龙");
+        assertThat(unpriced.items())
+                .containsExactly(new LotteryBettingService.QuickPickSelection("龙", BigDecimal.ONE));
+        assertThat(unpriced.amountPrefix()).isEqualTo("龙");
+        assertThat(unpriced.unitAmount()).isNull();
+    }
+
+    @Test
+    void singleDigitWithExplicitPositionExpandsOneBet() {
+        Map<String, String> cases = Map.of("千1", "1XXX", "百1", "X1XX", "十1", "XX1X", "个1", "XXX1");
+        cases.forEach((content, selection) -> {
+            assertThat(service.parse(content + "各1", odds))
+                    .containsExactly(new LotteryBettingService.ParsedBet("一定位", selection, BigDecimal.ONE, new BigDecimal("9")));
+            assertThat(service.previewQuickPickInput(content).items())
+                    .containsExactly(new LotteryBettingService.QuickPickSelection(selection, BigDecimal.ONE));
+        });
     }
 
     @Test
@@ -1356,6 +1467,21 @@ class LotteryBettingServiceTest {
         assertThat(service.parse("千1百2二定取乘号位置十个各1", odds))
                 .extracting(LotteryBettingService.ParsedBet::selection)
                 .containsExactly("12XX");
+    }
+
+    @Test
+    void quickPickCurrentPlaysUsePaddedAttributePatterns() {
+        assertThat(service.parse("配12配34二现取单+++各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("13", "14");
+        assertThat(service.parse("配12配34二现除双+++各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("13", "14");
+        assertThat(service.parse("配12配34二现除单+++除+双++各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("23");
+        assertThat(service.parse("配1配2配34三现取++单+各1", odds))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("123");
+        assertThat(service.parse("12配34二现各1", odds))
+                .isEqualTo(service.parse("配12配34二现各1", odds));
+        assertThatThrownBy(() -> service.parse("配12二现各1", odds)).hasMessage("下注内容无法识别");
     }
 
     @Test

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { previewRoomBetApi, type RoomCredential } from '@/api/lottery/room'
 import QuickPickChoice from './QuickPickChoice.vue'
 import {
   buildQuickPickExpression,
   createQuickPickForm,
+  hasQuickPickMultiplierBase,
   QUICK_PICK_DEFINITIONS,
   quickPickBrotherOptions,
   quickPickPositions,
@@ -33,26 +34,17 @@ const definition = computed(
 )
 const form = reactive(createQuickPickForm(definition.value))
 const amount = ref<number | null>(null)
-const generated = ref('')
 const textSource = ref('')
-const generatedNumbers = ref<string[]>([])
-const noteCount = ref(0)
-const previewTruncated = ref(false)
+const generated = ref<Awaited<ReturnType<typeof previewRoomBetApi>> | null>(null)
 const previewing = ref(false)
 const sourceMode = ref<'form' | 'text'>('form')
-
-interface TextCommandDraft {
-  identity: string
-  previewContent: string
-  amount?: number
-  submit: (amount: number) => string
-}
+const numberGrid = ref<HTMLElement | null>(null)
+let previewRequest = 0
 
 const positions = computed(() => quickPickPositions(definition.value))
 const isFifth = computed(() => definition.value.kind === 'fifth')
-const availableMultiplierPositions = computed(() =>
-  isFifth.value ? positions.value.filter((position) => position !== '五') : positions.value
-)
+const canChooseMultiplier = computed(() => hasQuickPickMultiplierBase(definition.value, form))
+const multiplierLimit = computed(() => definition.value.positionCount - definition.value.count)
 const repeats = computed(() => quickPickRepeatOptions(definition.value))
 const brothers = computed(() => quickPickBrotherOptions(definition.value))
 const attributePairs = [
@@ -63,9 +55,15 @@ const isFixed = computed(() => definition.value.kind !== 'current')
 const showThreeSum = computed(() => definition.value.count >= 3)
 const positionLabel = (position: QuickPickPosition) =>
   ({ 千: '仟', 百: '佰', 十: '拾', 个: '个', 五: '五' })[position]
-const total = computed(() =>
-  Number((noteCount.value * Math.max(0, Number(amount.value || 0))).toFixed(2))
+const noteCount = computed(() => generated.value?.count ?? 0)
+const pageCount = computed(() =>
+  generated.value ? Math.ceil(noteCount.value / generated.value.pageSize) : 0
 )
+const amountsFixed = computed(() => !!generated.value && generated.value.amountPrefix == null)
+const total = computed(() => {
+  if (amountsFixed.value) return generated.value?.total ?? 0
+  return Number((noteCount.value * Math.max(0, Number(amount.value || 0))).toFixed(2))
+})
 const prizeDisabled = computed(
   () =>
     Boolean(form.positionAction) &&
@@ -74,18 +72,32 @@ const prizeDisabled = computed(
 )
 
 const clearResult = () => {
-  generated.value = ''
-  generatedNumbers.value = []
-  noteCount.value = 0
-  previewTruncated.value = false
+  previewRequest += 1
+  generated.value = null
+  previewing.value = false
 }
 
 const reset = () => {
   Object.assign(form, createQuickPickForm(definition.value))
   amount.value = null
-  textSource.value = ''
   sourceMode.value = 'form'
   clearResult()
+}
+
+const switchPlay = async (play: string) => {
+  if (play === activePlay.value) return
+  if (noteCount.value > 0) {
+    try {
+      await ElMessageBox.confirm('已生成的号码尚未提交，确定切换玩法吗？', '切换玩法', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+  }
+  activePlay.value = play
+  reset()
 }
 
 const setBaseChoice = (field: 'positionAction' | 'rotationAction', value: Choice) => {
@@ -95,9 +107,7 @@ const setBaseChoice = (field: 'positionAction' | 'rotationAction', value: Choice
   else form.positionAction = ''
 }
 
-const toggleUnpositionedSumType = (
-  value: Exclude<QuickPickUnpositionedSum, ''>
-) => {
+const toggleUnpositionedSumType = (value: Exclude<QuickPickUnpositionedSum, ''>) => {
   form.unpositionedSumType = form.unpositionedSumType === value ? '' : value
 }
 
@@ -107,60 +117,35 @@ const togglePosition = (items: QuickPickPosition[], position: QuickPickPosition)
   else items.push(position)
 }
 
-const preview = async (expression: string, requestContent = `${expression}各1`) => {
-  previewing.value = true
-  try {
-    const result = await previewRoomBetApi(props.credential, requestContent)
-    generated.value = expression
-    generatedNumbers.value = result.selections || []
-    noteCount.value = Number(result.count || 0)
-    previewTruncated.value = Boolean(result.selectionsTruncated)
-    return true
-  } catch (reason: any) {
-    clearResult()
-    ElMessage.error(reason?.message || '无法生成对应号码组')
-    return false
-  } finally {
-    previewing.value = false
-  }
+const readDigits = (event: Event, allowDuplicates = false) => {
+  const input = event.target as HTMLInputElement
+  const digits = input.value.replace(/\D/g, '')
+  const value = allowDuplicates ? digits : [...new Set(digits)].join('')
+  if (input.value !== value) input.value = value
+  return value
 }
 
-const composeExpression = () => buildQuickPickExpression(definition.value, form)
-
-const parseTextCommand = (content: string): TextCommandDraft => {
-  const eachMatch = /^([\s\S]*?)各((?:\d+(?:\.\d+)?|\.\d+))$/.exec(content)
-  if (eachMatch) {
-    const expression = eachMatch[1].trim()
-    return {
-      identity: expression,
-      previewContent: content,
-      amount: Number(eachMatch[2]),
-      submit: (value) => `${expression}各${value}`
-    }
-  }
-  const inlineMatch = /^([\s\S]*?)([=/:])((?:\d+(?:\.\d+)?|\.\d+))$/.exec(content)
-  if (inlineMatch) {
-    const prefix = inlineMatch[1].trim()
-    const separator = inlineMatch[2]
-    return {
-      identity: `${prefix}${separator}`,
-      previewContent: content,
-      amount: Number(inlineMatch[3]),
-      submit: (value) => `${prefix}${separator}${value}`
-    }
-  }
-  return {
-    identity: content,
-    previewContent: `${content}各1`,
-    submit: (value) => `${content}各${value}`
+const preview = async (content: string, page = 1) => {
+  const request = ++previewRequest
+  previewing.value = true
+  try {
+    const result = await previewRoomBetApi(props.credential, content, page)
+    if (request !== previewRequest) return
+    generated.value = result
+    if (numberGrid.value) numberGrid.value.scrollTop = 0
+    return result
+  } catch (reason: any) {
+    if (request === previewRequest) ElMessage.error(reason?.message || '无法生成对应号码组')
+  } finally {
+    if (request === previewRequest) previewing.value = false
   }
 }
 
 const build = async () => {
   try {
-    const expression = composeExpression()
+    const expression = buildQuickPickExpression(definition.value, form)
+    clearResult()
     sourceMode.value = 'form'
-    textSource.value = expression
     await preview(expression)
   } catch (reason: any) {
     ElMessage.warning(reason?.message || '请完整填写生成条件')
@@ -170,50 +155,42 @@ const build = async () => {
 const buildFromText = async () => {
   const content = textSource.value.trim()
   if (!content) return ElMessage.warning('请输入要生成的下注文字')
-  const draft = parseTextCommand(content)
-  if (draft.amount) amount.value = draft.amount
+  clearResult()
   sourceMode.value = 'text'
-  await preview(draft.identity, draft.previewContent)
+  const result = await preview(content)
+  if (result && result.amountPrefix == null) amount.value = null
+  else if (result?.unitAmount != null) amount.value = Number(result.unitAmount)
 }
 
-const submitGenerated = async () => {
-  let expression = ''
-  let contentFactory = (value: number) => `${expression}各${value}`
-  try {
-    if (sourceMode.value === 'text') {
-      const text = textSource.value.trim()
-      if (!text) throw new Error('请输入要生成的下注文字')
-      const draft = parseTextCommand(text)
-      expression = draft.identity
-      contentFactory = draft.submit
-    } else {
-      expression = composeExpression()
-      contentFactory = (value) => `${expression}各${value}`
-    }
-  } catch (reason: any) {
-    return ElMessage.warning(reason?.message || '请完整填写生成条件')
+const changePage = (page: number) => {
+  if (!generated.value || previewing.value || page < 1 || page > pageCount.value) return
+  void preview(generated.value.content, page)
+}
+
+const submitGenerated = () => {
+  const result = generated.value
+  if (!result?.content || noteCount.value === 0 || previewing.value) return
+  if (result.amountPrefix == null) {
+    emit('submit', result.content)
+    return
   }
   const numericAmount = Number(amount.value || 0)
   if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
     return ElMessage.warning('请输入正确金额')
   }
-  const content = contentFactory(numericAmount)
-  if (expression !== generated.value && !(await preview(expression, content))) return
-  emit('submit', content)
+  emit('submit', `${result.amountPrefix}${numericAmount}`)
 }
 
-const useTextSource = () => {
-  sourceMode.value = 'text'
-  clearResult()
-}
-
-watch(activePlay, () => reset())
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) clearResult()
-  }
-)
+watch(form, () => {
+  if (sourceMode.value === 'form') clearResult()
+})
+watch(canChooseMultiplier, (canChoose) => {
+  if (!canChoose) form.multiplierPositions = []
+})
+watch(textSource, () => {
+  if (sourceMode.value === 'text') clearResult()
+})
+watch(() => props.visible, clearResult)
 </script>
 
 <template>
@@ -231,7 +208,7 @@ watch(
           :key="play.label"
           type="button"
           :class="{ active: activePlay === play.label }"
-          @click="activePlay = play.label"
+          @click="switchPlay(play.label)"
         >
           {{ play.label }}
         </button>
@@ -264,13 +241,23 @@ watch(
         <div v-if="form.positionAction" class="position-grid" :class="{ fifth: isFifth }">
           <label v-for="position in positions" :key="position" class="position-field">
             <span>{{ positionLabel(position) }}</span>
-            <input v-model="form.positions[position]" inputmode="numeric" maxlength="10" />
+            <input
+              :value="form.positions[position]"
+              inputmode="numeric"
+              maxlength="10"
+              @input="form.positions[position] = readDigits($event)"
+            />
           </label>
         </div>
 
         <div v-else-if="form.rotationAction" class="pool-grid">
           <template v-for="poolIndex in definition.count" :key="poolIndex">
-            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="10" />
+            <input
+              :value="form.pools[poolIndex - 1]"
+              inputmode="numeric"
+              maxlength="10"
+              @input="form.pools[poolIndex - 1] = readDigits($event)"
+            />
             <span v-if="poolIndex < definition.count"
               >配<span v-if="poolIndex < definition.count - 1">，</span></span
             >
@@ -294,7 +281,13 @@ watch(
                 @change="togglePosition(rule.positions, position)"
               />
             </template>
-            <input v-model="rule.digits" class="sum-value" inputmode="numeric" maxlength="10" />
+            <input
+              :value="rule.digits"
+              class="sum-value"
+              inputmode="numeric"
+              maxlength="10"
+              @input="rule.digits = readDigits($event)"
+            />
           </div>
         </div>
       </template>
@@ -309,7 +302,12 @@ watch(
         </div>
         <div class="pool-grid">
           <template v-for="poolIndex in definition.count" :key="poolIndex">
-            <input v-model="form.pools[poolIndex - 1]" inputmode="numeric" maxlength="10" />
+            <input
+              :value="form.pools[poolIndex - 1]"
+              inputmode="numeric"
+              maxlength="10"
+              @input="form.pools[poolIndex - 1] = readDigits($event)"
+            />
             <span v-if="poolIndex < definition.count"
               >配<span v-if="poolIndex < definition.count - 1">，</span></span
             >
@@ -334,43 +332,83 @@ watch(
           />三数合</label
         >
         <input
-          v-model="form.unpositionedSum"
+          :value="form.unpositionedSum"
           inputmode="numeric"
           maxlength="10"
-          aria-label="不定位胆合分"
+          aria-label="不定位合分"
+          @input="form.unpositionedSum = readDigits($event)"
         />
       </div>
 
       <div v-if="activePlay === '四字定'" class="rule-row range-row">
         <b>值 范 围</b>
-        <span>从</span><input v-model="form.rangeMin" inputmode="numeric" /> <span>值 至</span
-        ><input v-model="form.rangeMax" inputmode="numeric" /><span>值</span>
+        <span>从</span>
+        <input
+          :value="form.rangeMin"
+          inputmode="numeric"
+          maxlength="10"
+          @input="form.rangeMin = readDigits($event, true)"
+        />
+        <span>值 至</span>
+        <input
+          :value="form.rangeMax"
+          inputmode="numeric"
+          maxlength="10"
+          @input="form.rangeMax = readDigits($event, true)"
+        />
+        <span>值</span>
       </div>
 
       <div v-if="isFixed" class="rule-row fixed-tools">
-        <label
-          ><b>全转</b><input v-model="form.allTurn" inputmode="numeric" maxlength="10"
-        /></label>
-        <label
-          ><b>上奖</b
-          ><input v-model="form.prize" inputmode="numeric" maxlength="10" :disabled="prizeDisabled"
-        /></label>
-        <label
-          ><b>排除</b><input v-model="form.exclude" inputmode="numeric" maxlength="10"
-        /></label>
+        <label>
+          <b>全转</b>
+          <input
+            :value="form.allTurn"
+            inputmode="numeric"
+            maxlength="10"
+            @input="form.allTurn = readDigits($event, true)"
+          />
+        </label>
+        <label>
+          <b>上奖</b>
+          <input
+            :value="form.prize"
+            inputmode="numeric"
+            maxlength="10"
+            :disabled="prizeDisabled"
+            @input="form.prize = readDigits($event, true)"
+          />
+        </label>
+        <label>
+          <b>排除</b>
+          <input
+            :value="form.exclude"
+            inputmode="numeric"
+            maxlength="10"
+            @input="form.exclude = readDigits($event)"
+          />
+        </label>
         <label v-if="activePlay !== '四字定'" class="multiplier-label">
           <b>乘号位置</b>
-          <span
-            v-for="position in availableMultiplierPositions"
-            :key="position"
-            class="position-choice"
-          >
+          <span v-for="position in positions" :key="position" class="position-choice">
             <input
               type="checkbox"
               :checked="form.multiplierPositions.includes(position)"
+              :disabled="
+                position === '五' ||
+                !canChooseMultiplier ||
+                (!form.multiplierPositions.includes(position) &&
+                  form.multiplierPositions.length >= multiplierLimit)
+              "
               :aria-label="`乘号${position}位`"
               @change="togglePosition(form.multiplierPositions, position)"
             />
+          </span>
+        </label>
+        <label v-else-if="form.rotationAction" class="multiplier-label">
+          <b>固定位置</b>
+          <span v-for="position in positions" :key="position" class="position-choice">
+            <input type="checkbox" disabled :aria-label="`固定${position}位`" />
           </span>
         </label>
       </div>
@@ -378,11 +416,21 @@ watch(
       <div class="rule-row include-row">
         <QuickPickChoice v-model="form.includeAction" />
         <b>{{ definition.label }}含</b>
-        <input v-model="form.include" inputmode="numeric" maxlength="10" />
-        <label
-          ><b>{{ definition.label }}复式</b
-          ><input v-model="form.complex" inputmode="numeric" maxlength="10"
-        /></label>
+        <input
+          :value="form.include"
+          inputmode="numeric"
+          maxlength="10"
+          @input="form.include = readDigits($event)"
+        />
+        <label>
+          <b>{{ definition.label }}复式</b>
+          <input
+            :value="form.complex"
+            inputmode="numeric"
+            maxlength="10"
+            @input="form.complex = readDigits($event)"
+          />
+        </label>
       </div>
 
       <div class="rule-row shape-row">
@@ -405,9 +453,10 @@ watch(
         <input
           v-for="(_, index) in form.opposites"
           :key="index"
-          v-model="form.opposites[index]"
+          :value="form.opposites[index]"
           inputmode="numeric"
           maxlength="2"
+          @input="form.opposites[index] = readDigits($event, true)"
         />
       </div>
 
@@ -426,36 +475,52 @@ watch(
         </label>
       </div>
 
-      <textarea
-        v-model="textSource"
-        rows="2"
-        placeholder="输入要生成的文字"
-        @input="useTextSource"
-      ></textarea>
+      <textarea v-model="textSource" rows="2" placeholder="输入要生成的文字"></textarea>
       <div class="actions">
         <button type="button" :disabled="previewing" @click="build">生成</button>
         <button type="button" @click="reset">复位</button>
         <button type="button" :disabled="previewing" @click="buildFromText">根据文字生成</button>
       </div>
 
-      <p v-if="generated" class="generated-expression">生成的文字为：{{ generated }}</p>
+      <p v-if="generated" class="generated-expression"> 生成的文字为：{{ generated.content }} </p>
 
       <label class="box-title">生成号码框</label>
-      <div class="number-grid">
-        <span v-for="(number, index) in generatedNumbers" :key="`${number}-${index}`">
-          {{ number.replaceAll('X', '×') }}
+      <div ref="numberGrid" class="number-grid">
+        <span v-for="(number, index) in generated?.selections" :key="`${number}-${index}`">
+          {{ number }}
         </span>
-        <div v-if="!generatedNumbers.length" class="number-empty">
-          {{ previewing ? '正在生成…' : '' }}
+        <div v-if="!generated?.selections.length" class="number-empty" role="status">
+          {{ previewing ? '正在生成…' : generated ? '没有这样的号码' : '' }}
         </div>
       </div>
-      <p v-if="previewTruncated" class="preview-tip">号码较多，仅展示前 500 笔</p>
+      <nav v-if="generated && pageCount > 1" class="number-pagination" aria-label="号码预览分页">
+        <button
+          type="button"
+          :disabled="previewing || generated.page <= 1"
+          @click="changePage(generated.page - 1)"
+        >
+          上一页
+        </button>
+        <span aria-live="polite">{{ generated.page }} / {{ pageCount }} 页</span>
+        <button
+          type="button"
+          :disabled="previewing || generated.page >= pageCount"
+          @click="changePage(generated.page + 1)"
+        >
+          下一页
+        </button>
+      </nav>
 
       <label class="box-title">发送框</label>
       <div class="send-box">
         <div class="amount-cell">
-          <label>金额 <input v-model.number="amount" type="number" min="0.1" step="0.1" /></label>
-          <button type="button" :disabled="previewing" @click="submitGenerated">下注</button>
+          <span v-if="amountsFixed">按指令金额</span>
+          <label v-else>
+            金额 <input v-model.number="amount" type="number" min="0.1" step="0.1" />
+          </label>
+          <button type="button" :disabled="previewing || !noteCount" @click="submitGenerated"
+            >下注</button
+          >
         </div>
         <div class="summary-cell">
           <span>笔数: {{ noteCount }}</span>
@@ -860,12 +925,30 @@ watch(
   border-right: 1px solid #f6d3bc;
   border-bottom: 1px solid #f6d3bc;
   grid-column: 1 / -1;
+  padding: 8px;
+  text-align: center;
 }
 
-.preview-tip {
-  margin: -4px 8px 6px;
-  font-size: 12px;
-  color: #d46a00;
+.number-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 6px 8px;
+  font-size: 13px;
+}
+
+.number-pagination button {
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 1px solid #d6e0eb;
+  border-radius: 4px;
+  color: #175b90;
+  background: #fff;
+}
+
+.number-pagination button:disabled {
+  opacity: 0.5;
 }
 
 .send-box {
