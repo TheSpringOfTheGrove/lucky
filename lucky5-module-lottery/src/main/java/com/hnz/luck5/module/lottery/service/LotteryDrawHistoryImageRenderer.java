@@ -13,10 +13,12 @@ import java.util.regex.Pattern;
 public class LotteryDrawHistoryImageRenderer {
 
     private static final String NORMAL_HEADER = "<svg data-draw-format=\"3\" ";
-    private static final String DRAGON_TIGER_HEADER = "<svg data-draw-format=\"4\" ";
+    private static final String LEGACY_DRAGON_TIGER_HEADER = "<svg data-draw-format=\"4\" ";
+    private static final String DRAGON_TIGER_HEADER = "<svg data-draw-format=\"5\" ";
     private static final Pattern SNAPSHOT_HEADER = Pattern.compile(
             "^<svg(?: data-draw-format=\"[^\"]+\")* (?=xmlns=\"http://www.w3.org/2000/svg\" width=\"381\" height=\"661\")");
-    private static final Pattern DRAGON_TIGER_LABEL = Pattern.compile("<text x=\"343\" y=\"\\d+\"[^>]*>[龙虎和]</text>");
+    private static final Pattern DRAGON_TIGER_LABEL = Pattern.compile("<text x=\"343\" y=\"\\d+\"[^>]*>[龙虎琥和]</text>");
+    private static final Pattern LEGACY_TIGER_LABEL = Pattern.compile("(<text x=\"343\" y=\"\\d+\"[^>]*>)虎(</text>)");
     private static final Pattern RESULT_DIGIT = Pattern.compile("<text x=\"(158|269)\" y=\"(\\d{1,3})\"[^>]*>([0-9])</text>");
 
     public record Row(String period, String time, String result) {
@@ -57,7 +59,7 @@ public class LotteryDrawHistoryImageRenderer {
     /** Replay mode-aware images as sent and normalize snapshots from earlier releases. */
     public static String completeSnapshot(String image) {
         if (image == null || image.startsWith(DRAGON_TIGER_HEADER + "xmlns=")) return image;
-        return forPlayMode(image, false);
+        return forPlayMode(image, image.startsWith(LEGACY_DRAGON_TIGER_HEADER + "xmlns="));
     }
 
     /** Apply the current mode when resending a saved image, keeping its original rows. */
@@ -67,7 +69,11 @@ public class LotteryDrawHistoryImageRenderer {
         Matcher header = SNAPSHOT_HEADER.matcher(image);
         if (!header.find()) return image;
 
-        String updated = DRAGON_TIGER_LABEL.matcher(header.replaceFirst(targetHeader)).replaceAll("");
+        String updated = header.replaceFirst(targetHeader);
+        if (showDragonTiger && image.startsWith(LEGACY_DRAGON_TIGER_HEADER + "xmlns=")) {
+            return LEGACY_TIGER_LABEL.matcher(updated).replaceAll("$1琥$2");
+        }
+        updated = DRAGON_TIGER_LABEL.matcher(updated).replaceAll("");
         if (!showDragonTiger) return updated;
 
         Map<Integer, char[]> ballsByBaseline = new LinkedHashMap<>();
@@ -93,7 +99,7 @@ public class LotteryDrawHistoryImageRenderer {
         };
         svg.append("<text x=\"343\" y=\"").append(y).append("\" fill=\"").append(color)
                 .append("\" font-size=\"23\" font-weight=\"bold\" font-family=\"SimSun,serif\">")
-                .append(result).append("</text>");
+                .append("虎".equals(result) ? "琥" : result).append("</text>");
     }
 
     private static void label(StringBuilder svg, int x, int y, String text, String color, int size) {

@@ -106,7 +106,7 @@ class LotteryRoomDrawMessagesTest {
         MessageDO savedDraw = published.getValue();
         String originalImage = savedDraw.getDrawImage();
         assertThat(savedDraw.getUserId()).isEqualTo(7L);
-        assertThat(originalImage.contains(">虎</text>")).isEqualTo(showDragonTiger);
+        assertThat(originalImage.contains(">琥</text>")).isEqualTo(showDragonTiger);
 
         config.setPlayType(showDragonTiger ? 0 : 2);
         when(mapper.selectOne(any())).thenReturn(savedDraw);
@@ -128,7 +128,7 @@ class LotteryRoomDrawMessagesTest {
         String encoded = response.get("drawImage").toString();
         String resentImage = new String(Base64.getDecoder().decode(encoded.substring(encoded.indexOf(',') + 1)),
                 StandardCharsets.UTF_8);
-        assertThat(resentImage.contains(">虎</text>")).isEqualTo(!showDragonTiger);
+        assertThat(resentImage.contains(">琥</text>")).isEqualTo(!showDragonTiger);
         assertThat(resentImage).contains(">238</text>", ">19:50</text>");
         assertThat(savedDraw.getDrawImage()).isEqualTo(originalImage);
     }
