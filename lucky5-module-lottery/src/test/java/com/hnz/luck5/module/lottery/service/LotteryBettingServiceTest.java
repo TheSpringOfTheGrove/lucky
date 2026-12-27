@@ -706,6 +706,27 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void infersPairedFourFixedModeFromFourPositionSumInCopiedBatch() {
+        String pools = "配13570配24689";
+        String exclusions = "除四兄弟除大大大小除单单单双两数合2460";
+        List<String> filters = List.of(
+                "千百十个合1234578690千百十合124567803" + exclusions + "三数合06248除对数49各0.1",
+                "千百十个合123457869千百十合1245678039" + exclusions + "三数合06789除对数79各0.1",
+                "千百十个合123457869千百十合1245678039" + exclusions + "三数合06789除对数49各0.1");
+        List<String> commands = filters.stream().map(filter -> pools + filter).toList();
+        List<String> explicitCommands = filters.stream().map(filter -> pools + "四定" + filter).toList();
+        List<LotteryBettingService.ParsedBet> expected = service.parse(String.join("\n", explicitCommands), odds);
+        String copied = String.join("\\\n", commands);
+
+        assertThat(service.splitCommandsForDisplay(copied)).containsExactlyElementsOf(commands);
+        assertThat(service.parseCommands(copied, odds))
+                .extracting(command -> command.items().size()).containsExactly(5_766, 5_578, 5_582);
+        assertThat(service.parse(copied, odds)).containsExactlyElementsOf(expected);
+        assertThatThrownBy(() -> service.parse(pools + "千百十合1234各0.1", odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
     void matchesRemainingHistoricalCorpusCounts() {
         assertThat(service.parse(
                 "089613三定各0.3\n7890三定各0.3\n8902三定各0.3\n0136三定各0.3\n1234三定各0.3\n0123三定各0.3", odds)).hasSize(960);
