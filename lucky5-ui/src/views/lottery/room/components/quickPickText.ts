@@ -26,7 +26,7 @@ const filterTokens = [
   /(?<sumPositions>[千百十个五]{2,5})合(?<sumDigits>\d+)/,
   /(?<numberSum>两数合|三数合)(?<numberSumDigits>\d+)/,
   /上奖(?<prize>\d+)/,
-  /排除(?<exclude>\d+)/,
+  /排(?:除)?(?<exclude>\d+)/,
   /(?<includePositions>[千百十个]{4})?含(?<include>\d+)/,
   /(?<complexPlay>五位二定|[二三四][定现])?复式(?<complex>\d+)/,
   /值(?:范围)?(?<min>\d+)(?:(?:值|[-－])(?<max>\d+))?/,
@@ -71,6 +71,9 @@ function normalizeExpression(content: string) {
     .replace(/二数合/g, '两数合')
     .replace(/两双重/g, '双双重')
     .replace(/两兄弟/g, '二兄弟')
+    .replace(/([取除]对数)(\d+(?:-\d+)+)/g, (_, action, groups) =>
+      groups.split('-').map((digits: string) => `${action}${digits}`).join('')
+    )
     .replace(/^(\d+)([二三四]定)倒/, '$1倒$2')
     .replace(/^(\d+)(全?倒)$/, '$1$2四定')
 
@@ -81,13 +84,15 @@ function normalizeExpression(content: string) {
 function readPositionPools(source: string, definition: QuickPickDefinition, form: QuickPickForm) {
   const positions = quickPickPositions(definition)
   const reversed = /^\d/.test(source)
+  const supportsGroupedExclusion = definition.kind !== 'current'
+  const excludeTogether = supportsGroupedExclusion && /^除[^除]+$/.test(source)
   const groups = reversed ? /(\d+)([千百十个五]+)/gy : /(除?)([千百十个五]+)(\d+)/gy
   let cursor = 0
   let mode: QuickPickChoice = ''
   while (cursor < source.length) {
     const group = groups.exec(source)
     if (!group) return false
-    const action = !reversed && group[1] === '除' ? '除' : '取'
+    const action = excludeTogether || (!reversed && group[1] === '除') ? '除' : '取'
     if (mode && mode !== action) return false
     mode = action
     const labels = group[2]
@@ -101,6 +106,7 @@ function readPositionPools(source: string, definition: QuickPickDefinition, form
     cursor = groups.lastIndex
   }
   form.positionAction = mode
+  form.excludePositionsIndividually = supportsGroupedExclusion && mode === '除' && !excludeTogether
   form.rotationAction = ''
   return Boolean(mode)
 }
@@ -388,6 +394,13 @@ function readRules(expression: string): QuickPickRules | undefined {
   }
 
   const form = createQuickPickForm(definition)
+  if (definition.kind !== 'current' && /^(?:除)?[千百十个五]/.test(prefix)) {
+    const rotation = /^(?:全)?倒(\d+)(.*)$/.exec(filters)
+    if (rotation) {
+      form.allTurn = rotation[1]
+      filters = rotation[2]
+    }
+  }
   if (!readBase(definition, form, prefix) || !readFilters(definition, form, filters)) return
   if (
     implicit &&

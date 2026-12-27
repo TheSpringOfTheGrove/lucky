@@ -1333,6 +1333,40 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void twoPositionQuickPickSupportsFreeSlotsAndGroupedExclusionWithRotation() {
+        assertThat(service.parse("取千45二定各1", odds)).hasSize(60)
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .contains("40XX", "4X0X", "4XX0");
+        assertThat(service.parse("千45二定各1", odds)).hasSize(20);
+        assertThat(service.previewQuickPickInput("除千45个78二定").items()).hasSize(96);
+        assertThat(service.previewQuickPickInput("除千45除个78二定").items()).hasSize(484);
+        assertThat(service.previewQuickPickInput("除千45个78二定两数合2").items()).hasSize(8);
+
+        String rotated = "除千45个78二定全倒456789";
+        List<LotteryBettingService.ParsedBet> bets = service.parse(rotated + "各1", odds);
+        assertThat(bets).hasSize(26).extracting(LotteryBettingService.ParsedBet::selection)
+                .allMatch(value -> value.matches("[4-9]XX[4-9]"))
+                .contains("4XX5", "9XX8").doesNotContain("4XX7", "5XX8", "4XX4");
+        assertThat(service.previewQuickPickInput(rotated).items()).isEqualTo(quickPickSelections(bets));
+    }
+
+    @Test
+    void fourCurrentQuickPickMatchesPositionAttributesBeforeDeduplicating() {
+        String takeOdd = "四现取++单+";
+        List<LotteryBettingService.ParsedBet> bets = service.parse(takeOdd + "各1", odds);
+
+        assertThat(bets).hasSize(645).extracting(LotteryBettingService.ParsedBet::selection)
+                .doesNotHaveDuplicates().contains("0001", "1111").doesNotContain("0000");
+        assertThat(service.previewQuickPickInput(takeOdd).items()).isEqualTo(quickPickSelections(bets));
+        assertThat(service.parse("四现除++单+各1", odds)).hasSize(645)
+                .extracting(LotteryBettingService.ParsedBet::selection)
+                .contains("0000", "0001").doesNotContain("1111");
+        assertThat(service.parse("四现取+单单+各1", odds)).hasSize(470);
+        assertThat(service.parse("四现取++单+取+++双各1", odds)).hasSize(575);
+        assertThat(service.previewQuickPickInput("四现取++单+取++双+").items()).isEmpty();
+    }
+
+    @Test
     void supportsLegacyQuickPickFifthBallGenerationAndFilters() {
         assertThat(service.parse("五位二定复式12各1", odds)).hasSize(16)
                 .allSatisfy(item -> assertThat(item.odds()).isEqualByComparingTo("88"));
@@ -1363,6 +1397,22 @@ class LotteryBettingServiceTest {
         assertThat(service.parse("五位二定全倒1234取千五合5各1", odds)).hasSize(4);
         assertThatThrownBy(() -> service.parse("五位二定全倒各1", odds))
                 .hasMessage("下注内容无法识别");
+    }
+
+    @Test
+    void quickPickCombinesGroupedPositionsWithFullRotationInThreeFourAndFifthPositionPlays() {
+        assertThat(service.previewQuickPickInput("除千12百34十56三定全倒01234567").items()).hasSize(328);
+        assertThat(service.previewQuickPickInput("除千12百34十56个78四定全倒01234567").items()).hasSize(1_672);
+        assertThat(service.previewQuickPickInput("取五09五位二定").items()).hasSize(80);
+        assertThat(service.previewQuickPickInput("除千12五09五位二定").items()).hasSize(96);
+        assertThat(service.previewQuickPickInput("除千12百34五09五位二定").items()).isEmpty();
+
+        String rotated = "除千12五09五位二定全倒01234567";
+        List<LotteryBettingService.ParsedBet> bets = service.parse(rotated + "各1", odds);
+        assertThat(bets).hasSize(54).extracting(LotteryBettingService.ParsedBet::selection)
+                .allMatch(value -> value.matches("[0-7]XXX[0-7]"))
+                .contains("1XXX2", "3XXX0").doesNotContain("1XXX1", "1XXX0");
+        assertThat(service.previewQuickPickInput(rotated).items()).isEqualTo(quickPickSelections(bets));
     }
 
     @Test

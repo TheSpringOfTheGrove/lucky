@@ -24,6 +24,262 @@ const { parseQuickPickText, restoreQuickPickText } = loadQuickPickModule('quickP
   './quickPickGroups': loadQuickPickModule('quickPickGroups')
 })
 
+test('generates the complete default number list for each empty form', () => {
+  const expected = [
+    ['二定', 600, '00XX', 'XX99', '二定两数合0123456789各'],
+    ['三定', 4000, '000X', 'X999', '三定三数合0123456789各'],
+    ['四定', 10000, '0000', '9999', '四定四数合0123456789各'],
+    ['二现', 55, '00', '99', '二现各'],
+    ['三现', 220, '000', '999', '三现各'],
+    ['四现', 715, '0000现', '9999现', '四现各'],
+    ['五位二定', 400, '0XXX0', 'XXX99', '五位二定各']
+  ]
+  for (const [command, count, first, last, amountPrefix] of expected) {
+    const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === command)
+    const result = quickPick.buildDefaultQuickPickPreview(definition)
+    assert.equal(result.content, command)
+    assert.equal(result.amountPrefix, amountPrefix)
+    assert.equal(result.selections.length, count)
+    assert.equal(new Set(result.selections).size, count)
+    assert.equal(result.selections[0], first)
+    assert.equal(result.selections.at(-1), last)
+    if (command === '三定') assert.equal(result.selections[1000], '0X00')
+    if (command === '五位二定') assert.equal(result.selections[100], 'XX0X0')
+  }
+})
+
+test('generates the reference combination wording for each play', () => {
+  const cases = [
+    ['二定', { 千: '45', 个: '78' }, '除千45个78二定取千个合2'],
+    ['三定', { 千: '29', 百: '98', 个: '15' }, '除千29百98个15三定取千个合2'],
+    ['四定', { 千: '263', 百: '456', 十: '859', 个: '895' }, '除千263百456十859个895四定取千个合2'],
+    ['二现', {}, '配12配34二现含13二现复式13578'],
+    ['三现', {}, '配12配34三现含13三现复式13578'],
+    ['四现', {}, '配12配34四现含13四现复式13578'],
+    ['五位二定', { 千: '56', 五: '71' }, '除千56五71五位二定取千五合2']
+  ]
+  for (const [command, positions, expected] of cases) {
+    const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === command)
+    const form = quickPick.createQuickPickForm(definition)
+    if (definition.kind === 'current') {
+      form.pools = ['12', '34', '', '']
+      form.include = '13'
+      form.complex = '13578'
+    } else {
+      Object.assign(form.positions, positions)
+      form.positionAction = '除'
+      form.sumRules[0] = { positions: ['千', definition.kind === 'fifth' ? '五' : '个'], digits: '2' }
+    }
+    assert.equal(quickPick.buildQuickPickExpression(definition, form, true), expected, command)
+  }
+})
+
+test('locks upper-prize entry at full positioning or after entering any active paired pool', () => {
+  for (const definition of quickPick.QUICK_PICK_DEFINITIONS) {
+    const form = quickPick.createQuickPickForm(definition)
+    const isDisabled = () => quickPick.isQuickPickPrizeDisabled(definition, form)
+    if (definition.kind === 'current') {
+      assert.equal(isDisabled(), true, definition.label)
+      continue
+    }
+
+    assert.equal(isDisabled(), false, definition.label)
+    form.prize = '45'
+    const slots = definition.kind === 'fifth' ? ['千', '五'] : ['千', '百', '十', '个']
+    for (const slot of slots.slice(0, definition.count - 1)) form.positions[slot] = '12'
+    assert.equal(isDisabled(), false, definition.label)
+    form.positions[slots[definition.count - 1]] = '34'
+    assert.equal(isDisabled(), true, definition.label)
+    form.positionAction = '除'
+    assert.equal(isDisabled(), true, definition.label)
+    form.positions[slots[0]] = ''
+    assert.equal(isDisabled(), false, definition.label)
+    assert.equal(form.prize, '45')
+
+    form.positionAction = ''
+    for (const action of ['取', '除']) {
+      form.rotationAction = action
+      assert.equal(isDisabled(), false, definition.label)
+      form.pools[definition.count - 1] = '12'
+      assert.equal(isDisabled(), true, definition.label)
+      assert.match(quickPick.buildQuickPickExpression(definition, form, true), /上奖45/)
+      form.pools[definition.count - 1] = ''
+      assert.equal(isDisabled(), false, definition.label)
+    }
+  }
+})
+
+test('orders four-position range after shape, opposite and attribute rules', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.sumAction = '除'
+  form.sumRules[0] = { positions: ['千', '百'], digits: '2' }
+  form.sumRules[1] = { positions: ['千', '十'], digits: '3' }
+  form.allTurn = '01234567'
+  form.repeats.双重 = '除'
+  form.brothers.二兄弟 = '除'
+  form.oppositeAction = '取'
+  form.opposites = ['05', '16', '']
+  form.attributes.单 = { action: '取', positions: ['千'] }
+  form.rangeMin = '8'
+  form.rangeMax = '28'
+  const expected = '四定除千百合2千十合3全倒01234567除双重两兄弟取对数05-16取单+++值8值28'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form, true), expected)
+  assert.equal(
+    quickPick.quickPickFormPreviewInput(expected),
+    '四定全倒01234567除千百合2千十合3除双重两兄弟取对数05-16取单+++值8值28'
+  )
+  assert.equal(quickPick.quickPickFormPreviewInput('千12三定全倒01234567'), '取千12三定全倒01234567')
+  assert.equal(quickPick.quickPickFormPreviewInput('配12三现'), '配12配0123456789配0123456789三现')
+})
+
+test('ignores incomplete criteria and still applies complete conditions', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.sumRules[0].digits = '7'
+  form.attributes.大.positions.push('千')
+  form.attributes.小.action = '取'
+  form.opposites[0] = '27'
+  form.unpositionedSums.two.enabled = true
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定')
+  form.sumRules[0].positions.push('千')
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取千合7')
+})
+
+test('generates from a single pool in each play', () => {
+  for (const definition of quickPick.QUICK_PICK_DEFINITIONS) {
+    const form = quickPick.createQuickPickForm(definition)
+    form.positionAction = ''
+    form.rotationAction = '取'
+    form.pools[0] = '1'
+    const unrestricted = definition.kind === 'fixed' ? 0 : definition.count - 1
+    assert.equal(
+      quickPick.buildQuickPickExpression(definition, form),
+      `配1${'配0123456789'.repeat(unrestricted)}${definition.command}`
+    )
+  }
+})
+
+test('uses a single entered value and a single opposite digit as filters', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.rangeMax = '10'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定')
+  form.rangeMin = '8'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取值8值10')
+  form.rangeMax = ''
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取值8')
+  form.oppositeAction = '取'
+  form.opposites[0] = '2'
+  form.opposites[1] = '27'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取值8取对数22取对数27')
+})
+
+test('generates the available upper-prize groups when the requested number is larger', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.prizeMode = 'groups'
+  form.prize = '123'
+  form.prizeGroups = '900'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '123上奖204组')
+})
+
+test('generates the verified four-position combinations from the form', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const paired = quickPick.createQuickPickForm(definition)
+  paired.positionAction = ''
+  paired.rotationAction = '取'
+  paired.pools = ['1', '2', '', '']
+  assert.equal(quickPick.buildQuickPickExpression(definition, paired), '配1配2四定')
+
+  const singleSum = quickPick.createQuickPickForm(definition)
+  singleSum.sumRules[0] = { positions: ['千'], digits: '7' }
+  assert.equal(quickPick.buildQuickPickExpression(definition, singleSum), '四定取千合7')
+
+  const positioned = quickPick.createQuickPickForm(definition)
+  positioned.positions.千 = '1'
+  positioned.allTurn = '1234'
+  assert.equal(quickPick.buildQuickPickExpression(definition, positioned), '1234全倒四定取千1')
+  positioned.positionAction = '除'
+  positioned.positions.百 = '2'
+  assert.equal(quickPick.buildQuickPickExpression(definition, positioned), '1234全倒四定除千1百2')
+
+  paired.rotationAction = '除'
+  paired.allTurn = '1356'
+  assert.equal(quickPick.buildQuickPickExpression(definition, paired), '1356全倒四定除配1配2')
+  assert.equal(quickPick.buildQuickPickCommand(definition, paired, 0.1), '1356全倒四定除配1配2各0.1')
+})
+
+test('groups four-position exclusions and preserves individually excluded text on backfill', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.positionAction = '除'
+  Object.assign(form.positions, { 千: '263', 百: '456', 十: '859', 个: '895' })
+  const grouped = '除千263百456十859个895四定'
+  const individual = '除千263除百456除十859除个895四定'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), grouped)
+  for (const command of [grouped, individual]) {
+    const restored = parseQuickPickText(`${command}各0.1`)
+    assert.equal(restored.form.positionAction, '除')
+    assert.equal(quickPick.buildQuickPickCommand(definition, restored.form, 0.1), `${command}各0.1`)
+  }
+})
+
+test('groups three-position exclusions without requiring the unused position', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '三定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.positionAction = '除'
+  form.sumAction = '除'
+  form.includeAction = '除'
+  Object.assign(form.positions, { 千: '29', 百: '98', 个: '15' })
+  const grouped = '除千29百98个15三定'
+  const individual = '除千29除百98除个15三定'
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), grouped)
+  for (const expression of [grouped, individual]) {
+    const restored = parseQuickPickText(`${expression}各0.1`)
+    assert.ok(restored, expression)
+    assert.deepEqual({ ...restored.form.positions }, { 千: '29', 百: '98', 十: '', 个: '15', 五: '' })
+    assert.equal(quickPick.buildQuickPickCommand(definition, restored.form, 0.1), `${expression}各0.1`)
+  }
+})
+
+test('generates reference two-position commands while keeping legacy text round-trippable', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '二定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.positionAction = '除'
+  Object.assign(form.positions, { 千: '45', 个: '78' })
+  assert.equal(quickPick.buildQuickPickExpression(definition, form, true), '除千45个78二定')
+  assert.equal(quickPick.quickPickFormPreviewInput('除千45个78二定'), '除千45个78二定')
+  assert.equal(quickPick.quickPickFormPreviewInput('千45二定'), '取千45二定')
+
+  const examples = [
+    ['除千45除个78二定', '除千45除个78二定'],
+    ['除千45个78二定全倒456789', '除千45个78二定全倒456789'],
+    ['1234全倒二定', '二定全倒1234'],
+    ['二定取千个合2取千个合3', '二定取千个合2千个合3'],
+    ['二定除含45', '二定排45'],
+    ['二定排45', '二定排45'],
+    ['二定除二兄弟', '二定除两兄弟'],
+    ['二定除对数05-16', '二定除对数05-16']
+  ]
+  for (const [text, generated] of examples) {
+    const restored = parseQuickPickText(`${text}各0.1`)
+    assert.ok(restored, text)
+    assert.equal(quickPick.buildQuickPickExpression(definition, restored.form, true), generated)
+  }
+})
+
+test('generates independent position attributes with their own take or exclude actions', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS.find((play) => play.command === '四定')
+  const form = quickPick.createQuickPickForm(definition)
+  form.attributes.双 = { action: '取', positions: ['百'] }
+  form.attributes.大 = { action: '取', positions: ['十', '个'] }
+  form.attributes.小 = { action: '除', positions: ['千', '百'] }
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取+双++取++大大除小小++')
+  form.combineAttributes = true
+  assert.equal(quickPick.buildQuickPickExpression(definition, form), '四定取+双++取++大大除小小++')
+})
+
 test('restores position pools and both unpositioned sums', () => {
   const result = parseQuickPickText('仟12佰34拾56尾78四字定二数合24680三数合5678各0.3；')
   assert.equal(result.definition.label, '四字定')

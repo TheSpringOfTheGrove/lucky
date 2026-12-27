@@ -33,6 +33,7 @@ export interface QuickPickForm {
   positions: Record<QuickPickPosition, string>
   pools: string[]
   positionAction: QuickPickChoice
+  excludePositionsIndividually: boolean
   rotationAction: QuickPickChoice
   sumAction: QuickPickChoice
   sumRules: QuickPickSumRule[]
@@ -66,10 +67,26 @@ export const QUICK_PICK_DEFINITIONS: QuickPickDefinition[] = [
   { label: '五位二定', command: '五位二定', kind: 'fifth', count: 2, positionCount: 5 }
 ]
 
+// Keep the position groups in the same order as the quick-pick form's full-number preview.
+const fullPositionPatterns: Record<string, string[]> = {
+  二定: ['00XX', '0X0X', '0XX0', 'X00X', 'X0X0', 'XX00'],
+  三定: ['000X', '0X00', '00X0', 'X000'],
+  四定: ['0000'],
+  五位二定: ['0XXX0', 'XX0X0', 'X0XX0', 'XXX00']
+}
+
+const fullPositionSums: Record<string, string> = {
+  二定: '两数合',
+  三定: '三数合',
+  四定: '四数合'
+}
+const allDigits = '0123456789'
+
 export const createQuickPickForm = (definition: QuickPickDefinition): QuickPickForm => ({
   positions: { 千: '', 百: '', 十: '', 个: '', 五: '' },
   pools: ['', '', '', ''],
   positionAction: definition.kind === 'current' ? '' : '取',
+  excludePositionsIndividually: false,
   rotationAction: definition.kind === 'current' ? '取' : '',
   sumAction: '取',
   sumRules: Array.from({ length: 4 }, () => ({ positions: [], digits: '' })),
@@ -101,6 +118,53 @@ export const createQuickPickForm = (definition: QuickPickDefinition): QuickPickF
   }
 })
 
+const fullPlayCommand = (definition: QuickPickDefinition) => {
+  const sum = fullPositionSums[definition.command]
+  return sum ? `${definition.command}${sum}${allDigits}` : definition.command
+}
+
+const allNumbers = (count: number) =>
+  Array.from({ length: 10 ** count }, (_, index) => String(index).padStart(count, '0'))
+
+const countUpperPrizeGroups = (prize: string) => {
+  const digitCounts = (digits: string) =>
+    [...digits].reduce<number[]>((counts, digit) => {
+      counts[Number(digit)] += 1
+      return counts
+    }, Array(10).fill(0))
+  const available = digitCounts(prize)
+  return allNumbers(4).filter((number) => {
+    const counts = digitCounts(number)
+    return prize.length < 4
+      ? counts.every((count, digit) => count >= available[digit])
+      : counts.every((count, digit) => count <= available[digit])
+  }).length
+}
+
+export const buildDefaultQuickPickPreview = (definition: QuickPickDefinition) => {
+  const numbers = allNumbers(definition.count)
+  const selections =
+    definition.kind === 'current'
+      ? numbers
+          .filter((number) =>
+            [...number].every((digit, index) => !index || digit >= number[index - 1])
+          )
+          .map((number) => (definition.count === 4 ? `${number}现` : number))
+      : fullPositionPatterns[definition.command].flatMap((pattern) =>
+          numbers.map((number) => {
+            let index = 0
+            return pattern.replace(/0/g, () => number[index++])
+          })
+        )
+
+  // Fixed plays need an explicit full-range condition for the existing submission parser.
+  return {
+    content: definition.command,
+    amountPrefix: `${fullPlayCommand(definition)}各`,
+    selections
+  }
+}
+
 export const quickPickPositions = (definition: QuickPickDefinition): QuickPickPosition[] =>
   QUICK_PICK_POSITIONS.slice(0, definition.positionCount)
 
@@ -123,100 +187,115 @@ const rawDigits = (value: string) => value.replace(/\D/g, '')
 export const isQuickPickOppositeGroup = (value: string) =>
   /^\d+$/.test(value) && value.length <= QUICK_PICK_OPPOSITE_LIMIT && new Set(value).size >= 2
 
-const hasFilters = (form: QuickPickForm) =>
-  form.sumRules.some((item) => item.positions.length >= 2 && uniqueDigits(item.digits)) ||
-  Object.values(form.unpositionedSums).some((item) => item.enabled && uniqueDigits(item.digits)) ||
-  uniqueDigits(form.prize) ||
-  uniqueDigits(form.exclude) ||
-  uniqueDigits(form.include) ||
-  uniqueDigits(form.complex) ||
-  Object.values(form.repeats).some(Boolean) ||
-  Object.values(form.brothers).some(Boolean) ||
-  Boolean(form.oppositeAction) ||
-  Object.values(form.attributes).some((item) => item.action && item.positions.length) ||
-  form.multiplierPositions.length > 0 ||
-  (form.rangeMin && form.rangeMax)
-
-const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
-  const allTurn = rawDigits(form.allTurn)
+const buildBase = (definition: QuickPickDefinition, form: QuickPickForm, useReferenceWords: boolean) => {
+  const allTurn = useReferenceWords ? '' : rawDigits(form.allTurn)
+  const pools = form.pools.slice(0, definition.count).map(uniqueDigits).filter(Boolean)
 
   if (definition.kind === 'current') {
-    const pools = form.pools.slice(0, definition.count).map(uniqueDigits)
-    if (pools.some(Boolean)) {
-      if (pools.some((item) => !item))
-        throw new Error(`${definition.label}需要填写 ${definition.count} 组配数`)
-      return `${form.rotationAction === '除' ? '除' : ''}配${pools.join('配')}${definition.command}`
+    if (pools.length && form.rotationAction) {
+      const completePools = useReferenceWords ? pools : Array.from(
+        { length: definition.count },
+        (_, index) => pools[index] || allDigits
+      )
+      return `${form.rotationAction === '除' ? '除' : ''}配${completePools.join('配')}${definition.command}`
     }
-    if (!hasFilters(form)) throw new Error('请填写配数或筛选条件')
     return definition.command
   }
 
   const positions = quickPickPositions(definition)
-  const groups = positions
-    .map((position) => ({ position, digits: uniqueDigits(form.positions[position]) }))
-    .filter((item) => item.digits)
-  const pools = form.pools.slice(0, definition.count).map(uniqueDigits)
-  if (form.rotationAction) {
-    if (allTurn && definition.kind === 'fixed') {
-      if (form.rotationAction === '除') throw new Error('全转和配数同时填写时，请选择取配数')
-      const paired = pools.filter(Boolean)
-      if (!paired.length) throw new Error('请至少填写一组配数')
-      return `${allTurn}全倒配${paired.join('配')}${definition.command}`
+  const groups = form.positionAction
+    ? positions
+        .map((position) => ({ position, digits: uniqueDigits(form.positions[position]) }))
+        .filter((item) => item.digits)
+    : []
+  const positionPools = groups.map(({ position, digits }) => `${position}${digits}`)
+  const excludeTogether =
+    (definition.kind === 'fixed' || useReferenceWords) && !form.excludePositionsIndividually
+  const positionPrefix =
+    form.positionAction === '除' && positionPools.length
+      ? `除${positionPools.join(excludeTogether ? '' : '除')}`
+      : positionPools.join('')
+  if (form.rotationAction && pools.length) {
+    const action = form.rotationAction
+    if (allTurn) {
+      if (definition.kind === 'fixed' && action === '取') {
+        return `${allTurn}全倒配${pools.join('配')}${definition.command}`
+      }
+      const paired =
+        definition.kind === 'fifth' && pools.length === 1 ? [...pools, allDigits] : pools
+      return `${allTurn}全倒${definition.command}${action}配${paired.join('配')}`
     }
-    if (pools.some((item) => !item))
-      throw new Error(`${definition.label}配数全转需要填写 ${definition.count} 组配数`)
-    return `${form.rotationAction === '除' ? '除' : ''}${pools
-      .map((item) => `配${item}`)
-      .join('')}${definition.command}`
+    const paired = !useReferenceWords && definition.kind === 'fifth' && pools.length === 1
+      ? [...pools, allDigits]
+      : pools
+    return `${action === '除' ? '除' : ''}配${paired.join('配')}${definition.command}`
   }
   if (allTurn) {
-    if (groups.length) throw new Error('定位号码和全转号码不能同时填写')
+    if (
+      definition.command === '二定' &&
+      !form.excludePositionsIndividually &&
+      positionPools.length
+    ) {
+      return `${positionPrefix}${definition.command}全倒${allTurn}`
+    }
+    if (positionPools.length) {
+      const positionFilters =
+        form.positionAction === '除' && definition.command === '四定' && excludeTogether
+          ? `除${positionPools.join('')}`
+          : positionPools.map((pool) => `${form.positionAction}${pool}`).join('')
+      return `${allTurn}全倒${definition.command}${positionFilters}`
+    }
     return definition.kind === 'fifth'
       ? `${definition.command}全倒${allTurn}`
       : `${allTurn}全倒${definition.command}`
   }
-  if (groups.length) {
-    if (!form.positionAction) throw new Error('请选择定位置的取或除')
-    if (form.positionAction === '除') {
-      return `${groups.map((item) => `除${item.position}${item.digits}`).join('')}${definition.command}`
-    }
-    return `${groups.map((item) => `${item.position}${item.digits}`).join('')}${definition.command}`
-  }
-  if (!hasFilters(form)) throw new Error('请填写定位号码、配数全转、全转、复式或筛选条件')
-  return definition.command
+  return `${positionPrefix}${definition.command}`
 }
 
-const buildAttributeFilters = (definition: QuickPickDefinition, form: QuickPickForm) => {
+const buildAttributeFilters = (
+  definition: QuickPickDefinition,
+  form: QuickPickForm,
+  useReferenceWords: boolean
+) => {
   const positions = quickPickPositions(definition)
   const attributes = ['单', '双', '大', '小'] as const
   if (form.combineAttributes) {
-    const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
-    let action: QuickPickChoice = ''
-    for (const attribute of attributes) {
+    const active = attributes.filter((attribute) => {
       const rule = form.attributes[attribute]
-      if (!rule.action || !rule.positions.length) continue
-      if (action && action !== rule.action) throw new Error('属性组合必须统一选择取或除')
-      action = rule.action
-      for (const position of rule.positions) {
-        const index = positions.indexOf(position)
-        if (index < 0 || pattern[index] !== '+') throw new Error('属性组合每个位置只能选择一项')
-        pattern[index] = attribute
+      return rule.action && rule.positions.length
+    })
+    if (active.length) {
+      const action = form.attributes[active[0]].action
+      const slots = active.flatMap((attribute) => form.attributes[attribute].positions)
+      if (
+        active.every((attribute) => form.attributes[attribute].action === action) &&
+        new Set(slots).size === slots.length
+      ) {
+        const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
+        for (const attribute of active) {
+          for (const position of form.attributes[attribute].positions) {
+            const index = positions.indexOf(position)
+            if (index >= 0) pattern[index] = attribute
+          }
+        }
+        return `${action}${pattern.join('')}`
       }
     }
-    return action ? `${action}${pattern.join('')}` : ''
   }
   const filters: string[] = []
-  for (const action of ['取', '除'] as const) {
-    for (const attribute of attributes) {
-      const rule = form.attributes[attribute]
-      if (rule.action !== action) continue
-      const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
-      for (const position of rule.positions) {
-        const index = positions.indexOf(position)
-        if (index >= 0) pattern[index] = attribute
-      }
-      if (rule.positions.length) filters.push(`${action}${pattern.join('')}`)
+  const orderedAttributes = useReferenceWords
+    ? attributes
+    : attributes.filter((item) => form.attributes[item].action === '取')
+        .concat(attributes.filter((item) => form.attributes[item].action === '除'))
+  for (const attribute of orderedAttributes) {
+    const rule = form.attributes[attribute]
+    if (!rule.action || !rule.positions.length) continue
+    const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
+    for (const position of rule.positions) {
+      const index = positions.indexOf(position)
+      if (index >= 0) pattern[index] = attribute
     }
+    filters.push(`${rule.action}${pattern.join('')}`)
   }
   return filters.join('')
 }
@@ -225,94 +304,153 @@ export const hasQuickPickMultiplierBase = (definition: QuickPickDefinition, form
   (Boolean(form.positionAction) &&
     quickPickPositions(definition).some((position) => uniqueDigits(form.positions[position]))) ||
   (Boolean(form.rotationAction) &&
-    form.pools.slice(0, definition.count).every((pool) => uniqueDigits(pool))) ||
+    form.pools.slice(0, definition.count).some((pool) => uniqueDigits(pool))) ||
   Boolean(rawDigits(form.allTurn) || uniqueDigits(form.complex))
 
-export const buildQuickPickExpression = (definition: QuickPickDefinition, form: QuickPickForm) => {
+export const isQuickPickPrizeDisabled = (definition: QuickPickDefinition, form: QuickPickForm) => {
+  if (definition.kind === 'current') return true
+  if (form.rotationAction) return form.pools.slice(0, definition.count).some((pool) => !!rawDigits(pool))
+  return (
+    Boolean(form.positionAction) &&
+    quickPickPositions(definition).filter((position) => rawDigits(form.positions[position])).length >=
+      definition.count
+  )
+}
+
+export const buildQuickPickExpression = (
+  definition: QuickPickDefinition,
+  form: QuickPickForm,
+  useReferenceWords = false
+) => {
   if (form.prizeMode === 'template') {
-    if (!/^\d$/.test(form.prize)) throw new Error('单数字上奖请输入一个数字')
-    return `${form.prize}上奖`
+    return /^\d$/.test(form.prize) ? `${form.prize}上奖` : definition.command
   }
   if (form.prizeMode === 'groups') {
-    if (!/^\d+$/.test(form.prize) || !/^[1-9]\d*$/.test(form.prizeGroups)) {
-      throw new Error('请填写上奖号码和有效组数')
-    }
-    return `${form.prize}上奖${form.prizeGroups}组`
+    if (!/^\d+$/.test(form.prize)) return definition.command
+    const groups = /^[1-9]\d*$/.test(form.prizeGroups) ? Number(form.prizeGroups) : 40
+    return `${form.prize}上奖${Math.min(groups, countUpperPrizeGroups(form.prize))}组`
   }
   const positions = quickPickPositions(definition)
-  if (form.multiplierPositions.length) {
-    if (definition.kind === 'current' || definition.label === '四字定') {
-      throw new Error('当前玩法没有乘号位置')
-    }
-    const requiredMultiplierCount = definition.positionCount - definition.count
-    if (form.multiplierPositions.length !== requiredMultiplierCount) {
-      throw new Error(`${definition.label}乘号位置必须选择${requiredMultiplierCount}个位置`)
-    }
-    if (definition.kind === 'fifth' && form.multiplierPositions.includes('五')) {
-      throw new Error('五位二定的第五位不能作为乘号位置')
-    }
-    if (!hasQuickPickMultiplierBase(definition, form)) {
-      throw new Error('乘号位置需先填写定位、配数全转、全转或复式号码')
-    }
-  }
-  let value = buildBase(definition, form)
+  const base = buildBase(definition, form, useReferenceWords)
+  let value = base
+  let previousSumAction: QuickPickChoice = ''
 
   for (const item of form.sumRules) {
     const selected = positions.filter((position) => item.positions.includes(position))
     const digits = uniqueDigits(item.digits)
-    if (!digits && selected.length === 0) continue
-    if (!digits || selected.length < 2) throw new Error('合分必须选择至少两个位置并填写合数')
-    value += `${item.action || form.sumAction || '取'}${selected.join('')}合${digits}`
+    if (!digits || !selected.length) continue
+    const action = item.action || form.sumAction || '取'
+    value += `${useReferenceWords && action === previousSumAction ? '' : action}${selected.join('')}合${digits}`
+    previousSumAction = action
   }
   for (const sum of QUICK_PICK_UNPOSITIONED_SUMS) {
     const rule = form.unpositionedSums[sum.key]
-    if (!rule.enabled) continue
     const digits = uniqueDigits(rule.digits)
-    if (!digits) throw new Error('请填写不定位胆合分')
-    if (definition.count < sum.count) {
-      throw new Error(`当前玩法不支持${sum.label}`)
-    }
+    if (!rule.enabled || !digits || definition.count < sum.count) continue
     value += `${sum.label}${digits}`
   }
   if (form.prize) value += `上奖${rawDigits(form.prize)}`
-  if (form.exclude) value += `排除${uniqueDigits(form.exclude)}`
-  if (form.include) {
-    value += `${form.includeAction === '除' ? '除' : ''}含${uniqueDigits(form.include)}`
+  const excluded = uniqueDigits(form.exclude)
+  const excludedInclude =
+    useReferenceWords && form.includeAction === '除' ? uniqueDigits(form.include) : ''
+  if (excluded || excludedInclude) {
+    value += useReferenceWords ? `排${excluded}${excludedInclude}` : `排除${excluded}`
+  }
+  const rotation = useReferenceWords && definition.kind !== 'current' ? rawDigits(form.allTurn) : ''
+  if (rotation) value += `全倒${rotation}`
+  if (form.include && !excludedInclude) {
+    const label = form.includeAction === '除' ? '除含' : '含'
+    value += `${label}${uniqueDigits(form.include)}`
   }
   if (form.complex) {
     const complex = uniqueDigits(form.complex)
-    value += `${form.includeAction === '除' ? `除${definition.command}` : ''}复式${complex}`
+    let prefix = ''
+    if (form.includeAction === '除') prefix = `除${definition.command}`
+    else if (useReferenceWords && value !== base) prefix = definition.command
+    value += `${prefix}复式${complex}`
   }
-  if (definition.label === '四字定' && form.rangeMin && form.rangeMax) {
-    value += `取值${Number(form.rangeMin)}值${Number(form.rangeMax)}`
+  let range = ''
+  if (definition.command === '四定' && form.rangeMin) {
+    range = `值${Math.min(37, Number(form.rangeMin))}`
+    if (form.rangeMax) range += `值${Math.min(37, Number(form.rangeMax))}`
+    if (!useReferenceWords) value += `取${range}`
   }
-  for (const option of quickPickRepeatOptions(definition)) {
-    const action = form.repeats[option]
-    if (action) value += `${action}${option}`
-  }
-  for (const option of quickPickBrotherOptions(definition)) {
-    const action = form.brothers[option]
-    if (action) value += `${action}${option}`
+  let previousShapeAction: QuickPickChoice = ''
+  const shapes = [...quickPickRepeatOptions(definition), ...quickPickBrotherOptions(definition)]
+  for (const option of shapes) {
+    const action = form.repeats[option] || form.brothers[option]
+    if (!action) continue
+    if (!useReferenceWords || action !== previousShapeAction) value += action
+    value += useReferenceWords && option === '二兄弟' ? '两兄弟' : option
+    previousShapeAction = action
   }
   if (form.oppositeAction) {
     const groups = form.opposites.map(rawDigits).filter(Boolean)
     if (!groups.length) {
       value += `${form.oppositeAction}对数`
+    } else if (useReferenceWords) {
+      value += `${form.oppositeAction}对数${groups.join('-')}`
     } else {
       for (const digits of groups) {
-        if (!isQuickPickOppositeGroup(digits)) {
-          throw new Error('每组对数最多填写10位，至少包含两个不同数字')
-        }
-        value += `${form.oppositeAction}对数${digits}`
+        value += `${form.oppositeAction}对数${digits.length === 1 ? digits.repeat(2) : digits}`
       }
     }
   }
-  value += buildAttributeFilters(definition, form)
-  if (form.multiplierPositions.length) {
-    const selected = positions.filter((position) => form.multiplierPositions.includes(position))
+  value += buildAttributeFilters(definition, form, useReferenceWords)
+  if (useReferenceWords) value += range
+  const selected = positions.filter(
+    (position) => position !== '五' && form.multiplierPositions.includes(position)
+  )
+  if (
+    definition.kind !== 'current' &&
+    selected.length > 0 &&
+    selected.length === definition.positionCount - definition.count &&
+    hasQuickPickMultiplierBase(definition, form)
+  ) {
     value += `取乘号位置${selected.join('')}`
   }
+  const pairedTwo = /^(除)?(配\d+配\d+)二定$/.exec(base)
+  if (!useReferenceWords && pairedTwo && value !== base) {
+    return `二定${pairedTwo[1] || '取'}${pairedTwo[2]}${value.slice(base.length)}`
+  }
   return value
+}
+
+// Keep the generated wording on screen and use the explicit aliases for preview and submission.
+export const quickPickFormPreviewInput = (expression: string) => {
+  let content = expression.replace(/([取除]对数)(\d)(?![\d-])/g, '$1$2$2')
+  const paired = /^(除)?((?:配\d+)+)(五位二定|[二三四]现)/.exec(content)
+  if (paired) {
+    const count = QUICK_PICK_DEFINITIONS.find(({ command }) => command === paired[3])!.count
+    const missing = count - (paired[2].match(/配/g)?.length ?? 0)
+    if (missing > 0) {
+      content = `${paired[1] || ''}${paired[2]}${`配${allDigits}`.repeat(missing)}${paired[3]}${content.slice(paired[0].length)}`
+    }
+  }
+
+  const rotation = /^(.*?)(五位二定|[二三四]定)(.*?)全倒(\d+)(.*)$/.exec(content)
+  if (rotation) {
+    const [, prefix, play, earlyFilters, inventory, remaining] = rotation
+    const filters = earlyFilters + remaining
+    if (/^(?:除)?配/.test(prefix)) {
+      content = prefix.startsWith('除') || play === '五位二定'
+        ? `${inventory}全倒${play}${prefix.startsWith('除') ? '' : '取'}${prefix}${filters}`
+        : `${inventory}全倒${prefix}${play}${filters}`
+    } else {
+      content = `${prefix}${play}全倒${inventory}${filters}`
+    }
+  }
+
+  const play = /五位二定|[二三四][定现]/.exec(content)
+  if (play) {
+    const end = play.index + play[0].length
+    content = content.slice(0, end) + content.slice(end).replace(/(?:五位二定|[二三四][定现])复式/g, '复式')
+  }
+  const pairedTwo = /^(除)?(配\d+配\d+)二定(.+)$/.exec(content)
+  if (pairedTwo) return `二定${pairedTwo[1] || '取'}${pairedTwo[2]}${pairedTwo[3]}`
+
+  // Position-only shorthand in legacy chat retains its original implicit slots.
+  return /^(?:[千百十个五]+\d+)+(?:[二三]定|五位二定)/.test(content) ? `取${content}` : content
 }
 
 export const buildQuickPickCommand = (
@@ -321,5 +459,7 @@ export const buildQuickPickCommand = (
   amount: number
 ) => {
   if (!Number.isFinite(amount) || amount <= 0) throw new Error('请输入正确金额')
-  return `${buildQuickPickExpression(definition, form)}各${Number(amount)}`
+  const expression = buildQuickPickExpression(definition, form)
+  const command = expression === definition.command ? fullPlayCommand(definition) : expression
+  return `${command}各${Number(amount)}`
 }
