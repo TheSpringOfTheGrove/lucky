@@ -134,6 +134,32 @@ class LotteryOrderCancelTest {
     }
 
     @Test
+    void cancelOfPreClearOrderRefundsBalanceWithoutReducingNewTurnover() {
+        OrderDO order = pendingOrder("PLAYER", "网页群");
+        order.setPeriod("20260818059");
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(1);
+        order.setCreateTime(cutoff.minusSeconds(1));
+        MemberDO member = new MemberDO();
+        member.setId("M-1");
+        member.setName("player");
+        member.setUserId(142L);
+        member.setBalance(new BigDecimal("50"));
+        member.setTotalBet(new BigDecimal("25"));
+        member.setFlowClearedAt(cutoff);
+        member.setVersion(1);
+        when(orderMapper.selectById("O-1")).thenReturn(order);
+        when(memberMapper.selectById("M-1")).thenReturn(member);
+        when(orderMapper.update(any(OrderDO.class), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(memberMapper.update(any(MemberDO.class), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(issueMapper.selectOne(any())).thenReturn(openIssue(order.getPeriod()));
+
+        service.cancelOrder("O-1");
+
+        assertThat(member.getBalance()).isEqualByComparingTo("150.00");
+        assertThat(member.getTotalBet()).isEqualByComparingTo("25.00");
+    }
+
+    @Test
     void ownerCanCancelPendingAutoProxyOrder() {
         OrderDO order = pendingOrder("AUTO_PROXY", "\u81ea\u52a8\u6258");
         MemberDO member = new MemberDO();

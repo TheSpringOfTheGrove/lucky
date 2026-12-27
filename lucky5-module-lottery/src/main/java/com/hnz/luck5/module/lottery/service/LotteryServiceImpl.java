@@ -1092,6 +1092,7 @@ public class LotteryServiceImpl implements LotteryService {
                     null, "自动托:" + member.getName());
             return String.valueOf(result.get("recordId"));
         }
+        member = lockMember(member.getUserId(), member.getId());
         AmountRecordDO record = new AmountRecordDO();
         record.setId(id());
         record.setMemberId(member.getId());
@@ -1434,25 +1435,21 @@ public class LotteryServiceImpl implements LotteryService {
     @Transactional(rollbackFor = Exception.class)
     public int clearAllMemberFlows(String password) {
         verifyCurrentPassword(password);
-        List<MemberDO> members = memberMapper.selectList(null);
-        for (MemberDO member : members) {
-            LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), member.getId(), true);
-            List<String> unsafe = check.flowClearReasons();
-            if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, member.getName() + "：" + String.join("；", unsafe));
-        }
-        LocalDateTime now = LocalDateTime.now();
-        members.forEach(item -> {
-            item.setTotalBet(ZERO);
-            item.setProfitLoss(ZERO);
-            item.setFlowClearedAt(now);
-            item.setVersion(value(item.getVersion(), 0) + 1);
-            memberMapper.updateById(item);
-        });
-        chimaRecordMapper.selectList(null).forEach(item -> {
+        Long userId = SecurityFrameworkUtils.getLoginUserId();
+        SystemStateDO state = lockOwnerFinance(userId);
+        List<MemberDO> members = memberMapper.selectList(new LambdaQueryWrapper<MemberDO>()
+                .eq(MemberDO::getUserId, userId).orderByAsc(MemberDO::getId).last("FOR UPDATE"));
+        LocalDateTime cutoff = LocalDateTime.now();
+        members.forEach(member -> resetMemberFlow(member, cutoff));
+        chimaRecordMapper.selectList(new LambdaQueryWrapper<ChimaRecordDO>()
+                .eq(ChimaRecordDO::getUserId, userId).orderByAsc(ChimaRecordDO::getId)
+                .last("FOR UPDATE")).forEach(item -> {
             item.setFakeAmount(ZERO);
             item.setTotalWin(ZERO);
             chimaRecordMapper.updateById(item);
         });
+        state.setChimaClearedAt(cutoff);
+        systemStateMapper.updateById(state);
         log("-", "清理全部会员流水 " + members.size() + " 人");
         return members.size();
     }
@@ -1460,16 +1457,19 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void clearMember(String id) {
-        MemberDO member = requireMember(id);
-        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
-        List<String> unsafe = check.flowClearReasons();
-        if (!unsafe.isEmpty()) throw exception(MEMBER_FLOW_CLEAR_BLOCKED, String.join("；", unsafe));
+        MemberDO current = requireMember(id);
+        lockOwnerFinance(current.getUserId());
+        MemberDO member = lockMember(current.getUserId(), id);
+        resetMemberFlow(member, LocalDateTime.now());
+        log(member.getName(), "清理会员流水");
+    }
+
+    private void resetMemberFlow(MemberDO member, LocalDateTime cutoff) {
         member.setTotalBet(ZERO);
         member.setProfitLoss(ZERO);
-        member.setFlowClearedAt(LocalDateTime.now());
+        member.setFlowClearedAt(cutoff);
         member.setVersion(value(member.getVersion(), 0) + 1);
         memberMapper.updateById(member);
-        log(member.getName(), "清理会员流水");
     }
 
     @Override
@@ -1481,13 +1481,40 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteMember(String id) {
-        MemberDO member = requireMember(id);
-        LotteryMemberDeletionGuard.DeletionCheck check = memberDeletionGuard.check(member.getUserId(), id, true);
-        if (!check.allowed()) throw exception(MEMBER_DELETE_BLOCKED, String.join("；", check.reasons()));
-        memberDeletionGuard.stopDependentTasks(member.getUserId(), check.member());
+        MemberDO current = requireMember(id);
+        // Workers lock their task rows before modifying member balances.
+        memberDeletionGuard.stopDependentTasks(current.getUserId(), current);
+        lockOwnerFinance(current.getUserId());
+        MemberDO member = lockMember(current.getUserId(), id);
+        rejectPendingMemberAmounts(member);
         memberMapper.deleteById(id);
         normalizePullerRelations();
         log(member.getName(), "删除会员");
+    }
+
+    private MemberDO lockMember(Long userId, String memberId) {
+        MemberDO member = memberMapper.selectOne(new LambdaQueryWrapper<MemberDO>()
+                .eq(MemberDO::getUserId, userId).eq(MemberDO::getId, memberId).last("LIMIT 1 FOR UPDATE"));
+        if (member == null) throw exception(MEMBER_NOT_FOUND);
+        return member;
+    }
+
+    private void rejectPendingMemberAmounts(MemberDO member) {
+        List<AmountRecordDO> pending = amountRecordMapper.selectList(new LambdaQueryWrapper<AmountRecordDO>()
+                .eq(AmountRecordDO::getUserId, member.getUserId()).eq(AmountRecordDO::getMemberId, member.getId())
+                .eq(AmountRecordDO::getStatus, "待审核").orderByAsc(AmountRecordDO::getId).last("FOR UPDATE"));
+        LocalDateTime now = LocalDateTime.now();
+        String actor = loginName();
+        for (AmountRecordDO record : pending) {
+            record.setStatus("已拒绝");
+            record.setRemark("会员已删除，系统自动拒绝");
+            record.setAuditedAt(now);
+            record.setAuditedBy(actor);
+            int updated = amountRecordMapper.update(record, new LambdaUpdateWrapper<AmountRecordDO>()
+                    .eq(AmountRecordDO::getId, record.getId()).eq(AmountRecordDO::getUserId, member.getUserId())
+                    .eq(AmountRecordDO::getStatus, "待审核"));
+            if (updated == 1) updateAmountRequestReply(record, member);
+        }
     }
 
     @Override
@@ -1684,7 +1711,7 @@ public class LotteryServiceImpl implements LotteryService {
         if (!"待审核".equals(record.getStatus())) throw exception(RECORD_ALREADY_PROCESSED);
         if (!Set.of("已通过", "已拒绝").contains(reqVO.getStatus())) throw exception(RECORD_NOT_FOUND);
         requireTransferType(record.getType());
-        MemberDO member = requireMember(record.getMemberId());
+        MemberDO member = lockMember(record.getUserId(), record.getMemberId());
         record.setStatus(reqVO.getStatus());
         record.setRemark(StrUtil.blankToDefault(reqVO.getRemark(), value(record.getRemark(), "")));
         record.setAuditedAt(LocalDateTime.now());
@@ -2255,7 +2282,9 @@ public class LotteryServiceImpl implements LotteryService {
         int memberVersion = value(member.getVersion(), 0);
         BigDecimal balanceBefore = money(member.getBalance());
         member.setBalance(money(balanceBefore.add(order.getAmount())));
-        member.setTotalBet(money(value(member.getTotalBet(), ZERO).subtract(order.getAmount()).max(ZERO)));
+        if (countsTowardCurrentFlow(member, order)) {
+            member.setTotalBet(money(value(member.getTotalBet(), ZERO).subtract(order.getAmount()).max(ZERO)));
+        }
         member.setVersion(memberVersion + 1);
         int refunded = memberMapper.update(member, new LambdaUpdateWrapper<MemberDO>()
                 .eq(MemberDO::getId, member.getId()).eq(MemberDO::getUserId, member.getUserId())
@@ -2550,12 +2579,14 @@ public class LotteryServiceImpl implements LotteryService {
             List<SettlementOrderPlan> memberPlans = entry.getValue();
             BigDecimal memberPayout = money(memberPlans.stream().map(SettlementOrderPlan::payout)
                     .reduce(ZERO, BigDecimal::add));
-            BigDecimal memberBet = money(memberPlans.stream().map(plan -> plan.order().getAmount())
-                    .reduce(ZERO, BigDecimal::add));
+            BigDecimal currentFlowProfit = memberPlans.stream()
+                    .filter(plan -> countsTowardCurrentFlow(member, plan.order()))
+                    .map(plan -> plan.payout().subtract(plan.order().getAmount()))
+                    .reduce(ZERO, BigDecimal::add);
             int memberVersion = value(member.getVersion(), 0);
             BigDecimal balanceBefore = money(member.getBalance());
             member.setBalance(money(balanceBefore.add(memberPayout)));
-            member.setProfitLoss(money(value(member.getProfitLoss(), ZERO).add(memberPayout.subtract(memberBet))));
+            member.setProfitLoss(money(value(member.getProfitLoss(), ZERO).add(currentFlowProfit)));
             member.setVersion(memberVersion + 1);
             int memberUpdated = DataPermissionUtils.executeIgnore(() -> memberMapper.updateSettlementIncludingDeleted(
                     TenantContextHolder.getRequiredTenantId(), userId, member.getId(), memberVersion,
@@ -4172,7 +4203,7 @@ public class LotteryServiceImpl implements LotteryService {
         }
     }
 
-    private void lockOwnerFinance(Long userId) {
+    private SystemStateDO lockOwnerFinance(Long userId) {
         requireState(userId);
         SystemStateDO locked = DataPermissionUtils.executeIgnore(() -> systemStateMapper.selectOne(
                 new LambdaQueryWrapper<SystemStateDO>().eq(SystemStateDO::getUserId, userId)
@@ -4180,6 +4211,7 @@ public class LotteryServiceImpl implements LotteryService {
         if (locked == null) {
             throw exception(BET_STATE_CHANGED);
         }
+        return locked;
     }
 
     private String flowReply(MemberDO member) {
@@ -4814,6 +4846,11 @@ public class LotteryServiceImpl implements LotteryService {
 
     static boolean shouldPublishSettlementArtifacts(String actor, boolean hasOrders, LocalDateTime openedAt) {
         return !"system".equals(actor) || hasOrders || openedAt != null;
+    }
+
+    static boolean countsTowardCurrentFlow(MemberDO member, OrderDO order) {
+        LocalDateTime cutoff = member.getFlowClearedAt();
+        return cutoff == null || order.getCreateTime() != null && !order.getCreateTime().isBefore(cutoff);
     }
 
     private boolean bool(Boolean value) {

@@ -1,5 +1,6 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +25,19 @@ class LotterySettlementPublicationPolicyTest {
     void periodsWithOrdersAndManualSettlementsStillPublish() {
         assertThat(LotteryServiceImpl.shouldPublishSettlementArtifacts("system", true, null)).isTrue();
         assertThat(LotteryServiceImpl.shouldPublishSettlementArtifacts("admin", false, null)).isTrue();
+    }
+
+    @Test
+    void excludesPreClearOrdersFromCurrentProfitButIncludesOrdersAtTheCutoff() {
+        MemberDO member = new MemberDO();
+        LocalDateTime cutoff = LocalDateTime.of(2026, 6, 24, 12, 0);
+        member.setFlowClearedAt(cutoff);
+        OrderDO order = new OrderDO();
+
+        order.setCreateTime(cutoff.minusSeconds(1));
+        assertThat(LotteryServiceImpl.countsTowardCurrentFlow(member, order)).isFalse();
+        order.setCreateTime(cutoff);
+        assertThat(LotteryServiceImpl.countsTowardCurrentFlow(member, order)).isTrue();
     }
 
     @Test
