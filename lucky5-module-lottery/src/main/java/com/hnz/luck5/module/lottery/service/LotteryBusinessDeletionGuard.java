@@ -13,6 +13,12 @@ import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.LOTTERY_OWNE
 public class LotteryBusinessDeletionGuard implements BusinessDeletionGuard {
 
     private final LotteryMemberDeletionGuard memberDeletionGuard;
+    private final LotteryOwnerDeletionService ownerDeletionService;
+
+    @Override
+    public void beforeDeleteOwner(Long tenantId, Long userId) {
+        ownerDeletionService.deleteOwnerData(tenantId, userId);
+    }
 
     @Override
     public void beforeDeleteUser(Long tenantId, Long userId) {

@@ -1,5 +1,8 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
+import com.hnz.luck5.module.lottery.dal.mysql.LotteryConfigMapper;
+import org.junit.jupiter.api.AfterEach;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.hnz.luck5.module.lottery.dal.dataobject.DrawDO;
@@ -34,6 +37,7 @@ class LotteryHistoricalDrawSettlementTest {
 
     @BeforeEach
     void setUp() {
+        TenantContextHolder.setTenantId(1L);
         MybatisConfiguration configuration = new MybatisConfiguration();
         for (Class<?> type : new Class<?>[]{DrawDO.class, IssueDO.class, OrderDO.class}) {
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, type.getSimpleName()), type);
@@ -47,6 +51,14 @@ class LotteryHistoricalDrawSettlementTest {
         ReflectionTestUtils.setField(service, "issueMapper", issueMapper);
         ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "issueTransitionMapper", mock(IssueTransitionMapper.class));
+        LotteryConfigMapper configMapper = mock(LotteryConfigMapper.class);
+        when(configMapper.lockActiveOwner(1L, 229L)).thenReturn(1L);
+        ReflectionTestUtils.setField(service, "lotteryConfigMapper", configMapper);
+    }
+
+    @AfterEach
+    void resetTenant() {
+        TenantContextHolder.clear();
     }
 
     @Test

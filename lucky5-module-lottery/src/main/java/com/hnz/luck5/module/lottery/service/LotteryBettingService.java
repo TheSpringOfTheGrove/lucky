@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,6 +72,10 @@ public class LotteryBettingService {
 
     public record QuickPickPreview(List<QuickPickSelection> items, String content, String amountPrefix,
                                    BigDecimal unitAmount) {
+
+        public boolean amountsInTenths() {
+            return items.stream().allMatch(item -> item.amount().stripTrailingZeros().scale() <= 1);
+        }
     }
 
     public record DrawResult(String result, List<Integer> digits, String bigSmall, String oddEven,
@@ -347,7 +352,7 @@ public class LotteryBettingService {
         if (base == null) return null;
         String filters = expression.substring(base.consumed());
         if (!validateDocumentFilters(filters)) return null;
-        List<String> selections = applyFilters(base.selections(), expression);
+        List<String> selections = applyFilters(base.selections(), expression, "四字现".equals(base.play()));
         return documentBets(new DocBase(selections, base.play(), base.code(), expression.length()),
                 perBetAmount, pricing);
     }
@@ -663,11 +668,9 @@ public class LotteryBettingService {
                     poolPlay.end());
         }
 
-        DocBase positionedMode = parseDocumentPositionModeBase(expression);
-        if (positionedMode != null) return positionedMode;
-
-        DocBase positioned = parseDocumentPositionBase(expression);
-        if (positioned != null) return positioned;
+        DocBase positioned = parseDocumentPositionModeBase(expression);
+        if (positioned == null) positioned = parseDocumentPositionBase(expression);
+        if (positioned != null) return applyPositionedRotation(positioned, expression);
 
         DocBase direct = parseDocumentDirectBase(expression);
         if (direct != null) return direct;
@@ -837,6 +840,17 @@ public class LotteryBettingService {
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
     }
 
+    private DocBase applyPositionedRotation(DocBase base, String expression) {
+        boolean fifth = FIVE_POSITION_TWO_ODD_CODE.equals(base.code());
+        if (!fifth && !base.code().matches("regex[234]d")) return base;
+        Matcher rotation = Pattern.compile("^倒([0-9]+)").matcher(expression.substring(base.consumed()));
+        if (!rotation.find()) return base;
+        int count = fifth ? 2 : base.code().charAt(5) - '0';
+        Set<String> rotated = new HashSet<>(reverseFixedSpace(rotation.group(1), count, fifth ? 5 : 4, fifth));
+        List<String> selections = base.selections().stream().filter(rotated::contains).toList();
+        return new DocBase(selections, base.play(), base.code(), base.consumed() + rotation.end());
+    }
+
     /**
      * The legacy quick-pick text can put the take/remove mode before a run of position pools, for example
      * {@code 除千14706百25870十03694三定}.  Remove mode subtracts the complete cartesian block, rather than
@@ -854,15 +868,22 @@ public class LotteryBettingService {
         Set<Integer> constrained = rules.stream().flatMap(rule -> rule.positions().stream())
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         String playToken = matcher.group(3);
-        if ("五位二定".equals(playToken)) return null;
-        int count = CHINESE_COUNT.get(playToken.charAt(0));
-        if (constrained.size() > count || constrained.contains(4)) throw exception(BET_CONTENT_INVALID);
+        boolean fifth = "五位二定".equals(playToken);
+        int count = fifth ? 2 : CHINESE_COUNT.get(playToken.charAt(0));
+        String play = fifth ? playToken : chineseCount(count) + "定位";
+        String code = fifth ? FIVE_POSITION_TWO_ODD_CODE : "regex" + count + "d";
+        if (fifth && constrained.stream().filter(position -> position < 4).count() > 1) {
+            return new DocBase(List.of(), play, code, matcher.end());
+        }
+        if (!fifth && (constrained.size() > count || constrained.contains(4))) {
+            throw exception(BET_CONTENT_INVALID);
+        }
 
-        List<String> selections = fullFixedSpace(count);
+        List<String> selections = fifth ? fullFiveTwoSpace(chars(DIGITS)) : fullFixedSpace(count);
         selections.removeIf(value -> constrained.stream()
                 .anyMatch(position -> position >= value.length() || value.charAt(position) == 'X'));
         selections.removeIf(value -> matchesPositionDigitRules(value, rules) != take);
-        return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", matcher.end());
+        return new DocBase(selections, play, code, matcher.end());
     }
 
     private List<String> singleDigitUpperPrizeSelections(char upperDigit) {
@@ -1190,7 +1211,7 @@ public class LotteryBettingService {
                 }
                 selections.removeIf(selection -> !allowed.contains(selection));
             }
-            selections = applyFilters(selections, expression);
+            selections = applyFilters(selections, expression, count == 4);
             return indexed(selections, chineseCount(count) + "字现", amount, rate, content.length());
         }
 
@@ -1538,6 +1559,10 @@ public class LotteryBettingService {
     }
 
     private List<String> applyFilters(List<String> input, String expression) {
+        return applyFilters(input, expression, false);
+    }
+
+    private List<String> applyFilters(List<String> input, String expression, boolean unorderedAttributes) {
         List<String> result = new ArrayList<>(input);
         boolean implicitGroupedUpper = expression.matches("^[0-9]+上奖(?:[0-9]+组)?$");
         Matcher upper = Pattern.compile("上奖([0-9]+)").matcher(expression);
@@ -1755,19 +1780,20 @@ public class LotteryBettingService {
                     .anyMatch(sequence -> matchesOppositeSequence(value, sequence)));
         }
 
+        List<Predicate<String>> attributeFilters = new ArrayList<>();
         Matcher quickPickAttributes = Pattern.compile("(取|除)([大小单双+]{2,5})(?![大小单双重])")
                 .matcher(expression);
         while (quickPickAttributes.find()) {
             boolean take = "取".equals(quickPickAttributes.group(1));
             String pattern = quickPickAttributes.group(2);
-            result.removeIf(value -> matchesAttributePattern(value, pattern, false) != take);
+            attributeFilters.add(value -> matchesAttributePattern(value, pattern, false) == take);
         }
         Matcher attributes = Pattern.compile("(取|除)([大小单双X]{2,5})(?![大小单双X+重])")
                 .matcher(expression);
         while (attributes.find()) {
             boolean take = "取".equals(attributes.group(1));
             String pattern = attributes.group(2);
-            result.removeIf(value -> matchesAttributePattern(value, pattern, !take) != take);
+            attributeFilters.add(value -> matchesAttributePattern(value, pattern, !take) == take);
         }
         Matcher inheritedAttributes = Pattern.compile("(?<![大小单双X+取除])([大小单双X]{2,5})(?![大小单双重])")
                 .matcher(expression);
@@ -1776,7 +1802,13 @@ public class LotteryBettingService {
             if (action == null) continue;
             boolean take = "取".equals(action);
             String pattern = inheritedAttributes.group(1);
-            result.removeIf(value -> matchesAttributePattern(value, pattern, !take) != take);
+            attributeFilters.add(value -> matchesAttributePattern(value, pattern, !take) == take);
+        }
+        if (!attributeFilters.isEmpty()) {
+            Predicate<String> matches = value -> attributeFilters.stream().allMatch(filter -> filter.test(value));
+            result.removeIf(unorderedAttributes
+                    ? value -> !matchesAnyAttributeArrangement(value, matches)
+                    : matches.negate());
         }
 
         Matcher allAttributes = Pattern.compile("(取|除)(四|全)([大小单双])(?![大小单双])")
@@ -1985,6 +2017,14 @@ public class LotteryBettingService {
         char left = value.charAt(first);
         char right = value.charAt(second);
         return left != 'X' && right != 'X' && Math.abs(left - right) == 5;
+    }
+
+    private boolean matchesAnyAttributeArrangement(String value, Predicate<String> matches) {
+        if (matches.test(value)) return true;
+        // 四字现 checks all position filters on the same arrangement, then keeps the original combination.
+        List<String> arrangements = new ArrayList<>();
+        multisetArrangements(value, value.length(), new StringBuilder(), new boolean[value.length()], arrangements);
+        return arrangements.stream().anyMatch(matches);
     }
 
     private boolean matchesAttributePattern(String value, String pattern, boolean requireBlankX) {

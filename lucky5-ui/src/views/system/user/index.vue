@@ -431,7 +431,7 @@ const handleCommand = (command: string, row: UserApi.UserVO) => {
       handleGold(row)
       break
     case 'handleDelete':
-      handleDelete(row.id)
+      handleDelete(row)
       break
     case 'handleResetPwd':
       handleResetPwd(row)
@@ -510,12 +510,13 @@ const submitGold = async () => {
 }
 
 /** 删除按钮操作 */
-const handleDelete = async (id: number) => {
+const ownerDeleteMessage = '删除老板账号将一并删除其名下的会员、订单、房间配置和其他业务数据，确认删除？'
+const handleDelete = async (user: UserApi.UserVO) => {
   try {
     // 删除的二次确认
-    await message.delConfirm()
+    await message.delConfirm(user.accountType === 'OWNER' ? ownerDeleteMessage : undefined)
     // 发起删除
-    await UserApi.deleteUser(id)
+    await UserApi.deleteUser(user.id)
     message.success(t('common.delSuccess'))
     // 刷新列表
     await refreshLists()
@@ -535,7 +536,10 @@ const handleOwnerRowCheckboxChange = (rows: UserApi.UserVO[]) => {
 const handleDeleteBatch = async (ids = checkedIds.value) => {
   try {
     // 删除的二次确认
-    await message.delConfirm()
+    const includesOwner = [...list.value, ...ownerList.value].some(
+      (user) => user.accountType === 'OWNER' && ids.includes(user.id)
+    )
+    await message.delConfirm(includesOwner ? ownerDeleteMessage : undefined)
     // 发起批量删除
     await UserApi.deleteUserList(ids)
     checkedIds.value = []

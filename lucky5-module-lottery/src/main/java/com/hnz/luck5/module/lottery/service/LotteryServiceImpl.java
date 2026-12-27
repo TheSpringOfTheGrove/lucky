@@ -1947,7 +1947,7 @@ public class LotteryServiceImpl implements LotteryService {
                 throw exception(EXTERNAL_MESSAGE_EXISTS);
             }
         }
-        SystemStateDO state = requireState(member.getUserId());
+        SystemStateDO state = lockOwnerFinance(member.getUserId());
         if (!bool(state.getRoomOpen())) throw exception(ROOM_CLOSED);
         String channel = StrUtil.blankToDefault(reqVO.getChannel(), CHANNEL_WEB_GROUP);
         if (CHANNEL_WEB_GROUP.equals(channel) && !enabled("pullEnable", member.getUserId())) throw exception(ROOM_CLOSED);
@@ -1956,7 +1956,6 @@ public class LotteryServiceImpl implements LotteryService {
         boolean realMarketOrder = !TYPE_AUTO_PROXY.equals(orderType) && !bool(config.getBossMode());
         if (realMarketOrder) {
             requireRealMarketReady(member.getUserId(), config);
-            lockOwnerFinance(member.getUserId());
         }
         if (bool(member.getWebOnly()) && !Set.of(CHANNEL_WEB_GROUP, CHANNEL_WEB_PRIVATE).contains(channel)) {
             throw exception(ROOM_CLOSED);
@@ -2404,6 +2403,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> settlePeriodForUser(Long userId, String period, String result, String actor) {
+        if (!lockActiveOwnerConfiguration(userId)) throw exception(ROOM_CLOSED);
         LotteryReqVO.Settle reqVO = new LotteryReqVO.Settle();
         reqVO.setResult(result);
         reqVO.setReason("首次有效开奖号自动结算");
@@ -2416,6 +2416,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void publishVerifiedDrawForUser(Long userId, String period, String result) {
+        if (!lockActiveOwnerConfiguration(userId)) return;
         String normalizedResult = normalizeFiveDigitDraw(result);
         if (LotteryDrawVerificationService.ZERO_RESULT.equals(normalizedResult)) {
             throw exception(DRAW_RESULT_ABNORMAL);
@@ -3784,7 +3785,7 @@ public class LotteryServiceImpl implements LotteryService {
                             .reduce(ZERO, BigDecimal::add)),
                     "page", page, "pageSize", pageSize,
                     "content", preview.content(), "amountPrefix", preview.amountPrefix(),
-                    "unitAmount", preview.unitAmount(),
+                    "unitAmount", preview.unitAmount(), "amountsInTenths", preview.amountsInTenths(),
                     "selections", items.subList(first, end).stream()
                             .map(LotteryBettingService.QuickPickSelection::selection).toList(),
                     "selectionsTruncated", items.size() > pageSize);
@@ -3797,6 +3798,7 @@ public class LotteryServiceImpl implements LotteryService {
         return TenantUtils.execute(reqVO.getTenantId(), () -> {
             RoomAccess access = requireRoomAccess(reqVO);
             MemberDO member = access.member();
+            lockOwnerFinance(member.getUserId());
             LotteryReqVO.IncomingMessage message = new LotteryReqVO.IncomingMessage();
             message.setMemberId(member.getId());
             message.setMemberName(member.getName());
@@ -4199,7 +4201,7 @@ public class LotteryServiceImpl implements LotteryService {
         }
     }
 
-    private void lockOwnerFinance(Long userId) {
+    private SystemStateDO lockOwnerFinance(Long userId) {
         requireState(userId);
         SystemStateDO locked = DataPermissionUtils.executeIgnore(() -> systemStateMapper.selectOne(
                 new LambdaQueryWrapper<SystemStateDO>().eq(SystemStateDO::getUserId, userId)
@@ -4207,6 +4209,7 @@ public class LotteryServiceImpl implements LotteryService {
         if (locked == null) {
             throw exception(BET_STATE_CHANGED);
         }
+        return locked;
     }
 
     private String flowReply(MemberDO member) {
@@ -4544,6 +4547,11 @@ public class LotteryServiceImpl implements LotteryService {
                 .eq(LotteryConfigDO::getUserId, userId).last("LIMIT 1"));
     }
 
+    private boolean lockActiveOwnerConfiguration(Long userId) {
+        return DataPermissionUtils.executeIgnore(() -> lotteryConfigMapper.lockActiveOwner(
+                TenantContextHolder.getRequiredTenantId(), userId)) != null;
+    }
+
     private MarketConnectionDO findUserMarket(Long userId) {
         if (userId == null) return null;
         return marketConnectionMapper.selectOne(new LambdaQueryWrapper<MarketConnectionDO>()
@@ -4606,6 +4614,9 @@ public class LotteryServiceImpl implements LotteryService {
         SystemStateDO item = DataPermissionUtils.executeIgnore(() -> systemStateMapper.selectOne(
                 new LambdaQueryWrapper<SystemStateDO>().eq(SystemStateDO::getUserId, userId).last("LIMIT 1")));
         if (item != null) return item;
+        if (DataPermissionUtils.executeIgnore(() -> adminUserService.getUser(userId)) == null) {
+            throw exception(ROOM_CLOSED);
+        }
         item = new SystemStateDO();
         item.setUserId(userId);
         item.setOperatorUsername(String.valueOf(userId));

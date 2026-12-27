@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import static cn.hutool.core.util.RandomUtil.randomEle;
+import static com.hnz.luck5.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.hnz.luck5.framework.common.util.collection.SetUtils.asSet;
 import static com.hnz.luck5.framework.common.util.date.LocalDateTimeUtils.buildBetweenTime;
 import static com.hnz.luck5.framework.common.util.date.LocalDateTimeUtils.buildTime;
@@ -442,6 +443,35 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         assertNotNull(userMapper.selectById(agent.getId()));
         assertNotNull(userMapper.selectById(owner.getId()));
         verifyNoInteractions(businessDeletionGuard);
+    }
+
+    @Test
+    public void testDeleteOwnerUsesCascadeAndRevokesSession() {
+        AdminUserDO owner = randomAdminUserDO(o -> o.setAccountType("OWNER"));
+        userMapper.insert(owner);
+
+        userService.deleteUser(owner.getId());
+
+        assertNull(userMapper.selectById(owner.getId()));
+        verify(businessDeletionGuard).beforeDeleteOwner(owner.getTenantId(), owner.getId());
+        verify(oauth2TokenService).removeAccessToken(owner.getId(), UserTypeEnum.ADMIN.getValue());
+    }
+
+    @Test
+    public void testBatchDeleteOwnerRollsBackWhenCascadeIsBlocked() {
+        AdminUserDO first = randomAdminUserDO(o -> o.setAccountType("OWNER"));
+        AdminUserDO second = randomAdminUserDO(o -> o.setAccountType("OWNER"));
+        userMapper.insert(first);
+        userMapper.insert(second);
+        doThrow(exception(USER_DELETE_HAS_DIRECT_OWNERS))
+                .when(businessDeletionGuard).beforeDeleteOwner(second.getTenantId(), second.getId());
+
+        assertServiceException(() -> userService.deleteUserList(List.of(first.getId(), second.getId())),
+                USER_DELETE_HAS_DIRECT_OWNERS);
+
+        assertNotNull(userMapper.selectById(first.getId()));
+        assertNotNull(userMapper.selectById(second.getId()));
+        verifyNoInteractions(oauth2TokenService);
     }
 
     @Test

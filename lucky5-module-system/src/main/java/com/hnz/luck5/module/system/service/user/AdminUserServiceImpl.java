@@ -334,8 +334,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             success = SYSTEM_USER_DELETE_SUCCESS)
     public void deleteUser(Long id) {
         // 1. 校验用户存在
-        AdminUserDO user = validateUserExists(id);
-        validateUserBusinessDeletion(user);
+        AdminUserDO user = lockUserForDeletion(id);
+        validateNoDirectOwners(user);
+        deleteBusinessData(user);
 
         // 2.1 删除用户
         userMapper.deleteById(id);
@@ -343,6 +344,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         permissionService.processUserDeleted(id);
         // 2.2 删除用户岗位
         userPostMapper.deleteByUserId(id);
+        revokeDeletedOwnerSession(user);
 
         // 3. 记录操作日志上下文
         LogRecordContext.putVariable("user", user);
@@ -352,26 +354,48 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteUserList(List<Long> ids) {
         // 1. 所有账号先完成校验，避免批量删除只删掉一部分业务主体
-        List<AdminUserDO> users = ids.stream().map(this::validateUserExists).toList();
-        users.forEach(this::validateUserBusinessDeletion);
+        List<AdminUserDO> users = ids.stream().distinct().sorted().map(this::lockUserForDeletion).toList();
+        users.forEach(this::validateNoDirectOwners);
+        users.forEach(this::deleteBusinessData);
 
         // 2. 批量删除用户
         userMapper.deleteByIds(ids);
 
         // 3. 批量删除用户关联数据
-        ids.forEach(id -> {
-            permissionService.processUserDeleted(id);
-            userPostMapper.deleteByUserId(id);
+        users.forEach(user -> {
+            permissionService.processUserDeleted(user.getId());
+            userPostMapper.deleteByUserId(user.getId());
         });
+        users.forEach(this::revokeDeletedOwnerSession);
     }
 
-    private void validateUserBusinessDeletion(AdminUserDO user) {
+    private AdminUserDO lockUserForDeletion(Long id) {
+        AdminUserDO user = validateUserExists(id);
+        AdminUserDO locked = userMapper.selectForUpdate(user.getTenantId(), id);
+        if (locked == null) throw exception(USER_NOT_EXISTS);
+        return locked;
+    }
+
+    private void revokeDeletedOwnerSession(AdminUserDO user) {
+        if ("OWNER".equals(user.getAccountType())) {
+            oauth2TokenService.removeAccessToken(user.getId(), UserTypeEnum.ADMIN.getValue());
+        }
+    }
+
+    private void validateNoDirectOwners(AdminUserDO user) {
         // Also protects legacy agents whose account_type was not backfilled but whose owners still reference them.
         if (userMapper.selectCount(AdminUserDO::getParentAgentUserId, user.getId()) > 0) {
             throw exception(USER_DELETE_HAS_DIRECT_OWNERS);
         }
+    }
+
+    private void deleteBusinessData(AdminUserDO user) {
         for (BusinessDeletionGuard guard : businessDeletionGuards) {
-            guard.beforeDeleteUser(user.getTenantId(), user.getId());
+            if ("OWNER".equals(user.getAccountType())) {
+                guard.beforeDeleteOwner(user.getTenantId(), user.getId());
+            } else {
+                guard.beforeDeleteUser(user.getTenantId(), user.getId());
+            }
         }
     }
 

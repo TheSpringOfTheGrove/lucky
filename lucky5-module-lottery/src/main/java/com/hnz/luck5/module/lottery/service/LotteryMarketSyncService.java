@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.hnz.luck5.framework.datapermission.core.util.DataPermissionUtils;
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.framework.tenant.core.util.TenantUtils;
 import com.hnz.luck5.module.lottery.controller.admin.vo.LotteryReqVO;
 import com.hnz.luck5.module.lottery.dal.dataobject.IssueDO;
@@ -28,8 +29,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -229,15 +233,7 @@ public class LotteryMarketSyncService {
                             .eq(IssueDO::getStatus, "OPEN").isNull(IssueDO::getOpenedAt)
                             .orderByDesc(IssueDO::getPeriod).last("LIMIT 100"))));
             if (waiting.isEmpty()) return;
-            List<Wa55MarketClient.Draw> recoveryHistory;
-            try {
-                // The normal five-row feed is deliberately small. Only blocked rooms need a wider read.
-                recoveryHistory = by123DrawClient.readRecoveryDraws();
-            } catch (RuntimeException ex) {
-                LOGGER.warn("历史开奖回查不可用: {}", rootMessage(ex));
-                recoveryHistory = List.of();
-            }
-            final List<Wa55MarketClient.Draw> historicalDraws = recoveryHistory;
+            Map<LocalDate, List<Wa55MarketClient.Draw>> recoveryHistoryByDate = new LinkedHashMap<>();
             Set<String> visitedOwners = new LinkedHashSet<>();
             for (IssueDO preview : waiting) {
                 String ownerKey = preview.getTenantId() + ":" + preview.getUserId();
@@ -265,8 +261,10 @@ public class LotteryMarketSyncService {
                                     reference.getDrawTime(), reference.getDrawUpdatedAt(), reference.getRawSnapshot());
                             source = reference.getSource();
                         } else {
-                            Wa55MarketClient.Draw historical = matchingRecoveryDraw(historicalDraws,
-                                    blocker.getPeriod());
+                            LocalDate date = recoveryDate(blocker);
+                            List<Wa55MarketClient.Draw> history = recoveryHistoryByDate.computeIfAbsent(
+                                    date, this::readRecoveryHistory);
+                            Wa55MarketClient.Draw historical = matchingRecoveryDraw(history, blocker.getPeriod());
                             if (historical == null) return null;
                             List<Wa55MarketClient.Draw> accepted = acceptedDraws(BY123_DRAW_SOURCE,
                                     List.of(historical));
@@ -282,6 +280,7 @@ public class LotteryMarketSyncService {
                         }
                         LinkedHashSet<String> newlyDrawn = new LinkedHashSet<>();
                         transactionTemplate.execute(status -> {
+                            if (!lockActiveOwner(preview.getUserId())) return null;
                             IssueDO current = findIssue(preview.getUserId(), blocker.getPeriod());
                             if (!isMissingDrawBlocker(current, LocalDateTime.now())) return null;
                             upsertDrawIssue(preview.getUserId(), draw, source,
@@ -302,6 +301,27 @@ public class LotteryMarketSyncService {
             }
         } finally {
             repairingMissingDraws.set(false);
+        }
+    }
+
+    private LocalDate recoveryDate(IssueDO blocker) {
+        String period = blocker.getPeriod();
+        if (period != null && period.matches("\\d{11}")) {
+            try {
+                return LocalDate.parse(period.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE);
+            } catch (DateTimeParseException ignored) {
+                // Historical imported periods may lack a usable date prefix.
+            }
+        }
+        return (blocker.getDrawTime() == null ? blocker.getClosedAt() : blocker.getDrawTime()).toLocalDate();
+    }
+
+    private List<Wa55MarketClient.Draw> readRecoveryHistory(LocalDate date) {
+        try {
+            return by123DrawClient.readRecoveryDraws(date);
+        } catch (RuntimeException ex) {
+            LOGGER.warn("历史开奖回查不可用 date={}: {}", date, rootMessage(ex));
+            return List.of();
         }
     }
 
@@ -714,6 +734,7 @@ public class LotteryMarketSyncService {
                         try {
                             TenantUtils.execute(target.getTenantId(), () -> {
                                 DrawDistribution distribution = transactionTemplate.execute(status -> {
+                                    if (!lockActiveOwner(target.getUserId())) return null;
                                     List<String> periods = new ArrayList<>();
                                     LinkedHashSet<String> newlyDrawnPeriods = new LinkedHashSet<>();
                                     for (Wa55MarketClient.Draw draw : draws) {
@@ -884,6 +905,7 @@ public class LotteryMarketSyncService {
     }
 
     private SnapshotPersistence persistSharedSnapshot(Long userId, Wa55MarketClient.Snapshot snapshot) {
+        if (!lockActiveOwner(userId)) return null;
         LocalDateTime now = LocalDateTime.now();
         SnapshotPersistence persistence = upsertCurrentIssue(userId, snapshot.issue(), now);
         LinkedHashSet<String> closedPeriods = new LinkedHashSet<>(persistence.closedPeriods());
@@ -1319,7 +1341,8 @@ public class LotteryMarketSyncService {
 
     private void updateConnection(Long userId, String status, String lineUrl, String account, BigDecimal balance,
                                   String error, boolean synced) {
-        DataPermissionUtils.executeIgnore(() -> {
+        transactionTemplate.executeWithoutResult(transaction -> DataPermissionUtils.executeIgnore(() -> {
+            if (!lockActiveOwner(userId)) return;
             MarketConnectionDO connection = findConnection(userId);
             boolean create = connection == null;
             if (create) {
@@ -1336,7 +1359,12 @@ public class LotteryMarketSyncService {
                 connection.setLastSyncAt(LocalDateTime.now());
             }
             if (create) marketConnectionMapper.insert(connection); else marketConnectionMapper.updateById(connection);
-        });
+        }));
+    }
+
+    private boolean lockActiveOwner(Long userId) {
+        return DataPermissionUtils.executeIgnore(() -> lotteryConfigMapper.lockActiveOwner(
+                TenantContextHolder.getRequiredTenantId(), userId)) != null;
     }
 
     private IssueDO findIssue(Long userId, String period) {
