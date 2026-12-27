@@ -2148,7 +2148,8 @@ public class LotteryBettingService {
         if (value.isEmpty()) return List.of(value);
         List<String> inheritedMultilineCommands = splitInheritedMultilineCommands(value);
         if (inheritedMultilineCommands != null) return inheritedMultilineCommands;
-        List<String> explicitCommands = Arrays.stream(value.split("[，,、；;\\r\\n]+"))
+        // A copied Markdown line break may leave a backslash after the amount.
+        List<String> explicitCommands = Arrays.stream(value.split("[，,、；;\\r\\n]+|\\\\\\h*\\R"))
                 .map(String::trim).filter(command -> !command.isEmpty()).toList();
         if (explicitCommands.size() > 1 && explicitCommands.stream().allMatch(this::hasAmountSuffix)) {
             return explicitCommands.stream().flatMap(command -> splitCommands(command).stream()).toList();
@@ -2312,7 +2313,8 @@ public class LotteryBettingService {
         if (implicitPairedFour.matches()) {
             normalized = "取配" + implicitPairedFour.group(1) + "四定" + implicitPairedFour.group(2);
         }
-        Matcher implicitLeadingPairedFour = Pattern.compile("^(配[0-9]+配[0-9]+)(?=(?:含|两数合|三数合|四数合|取|除|值))(.*)$")
+        Matcher implicitLeadingPairedFour = Pattern.compile("^(配[0-9]+配[0-9]+)"
+                        + "(?=含|两数合|三数合|四数合|取|除|值|(?:头|千)百十(?:尾|个)合[0-9]+)(.*)$")
                 .matcher(normalized);
         if (implicitLeadingPairedFour.matches()) {
             normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
