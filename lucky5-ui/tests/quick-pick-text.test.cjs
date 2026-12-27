@@ -264,3 +264,24 @@ test('keeps the correct implicit third position when the form generates an expli
   assert.equal(form.positions.十, '0123456789')
   assert.equal(quickPick.buildQuickPickCommand(definition, form, 1), '千12十0123456789个34三定取千十合0123456789各1')
 })
+
+test('backfills the full-position include alias into the existing four-position form', () => {
+  const text = '3249678千百十个。两数合147三数合2468千百十个含12345678除三重除两双重除三兄弟各0.1'
+  const { definition, form, amount } = restoreQuickPickText(text)[0]
+  assert.equal(definition.label, '四字定')
+  assert.equal(form.positions.千, '3249678')
+  assert.equal(form.positions.个, '3249678')
+  assert.equal(form.unpositionedSums.two.digits, '147')
+  assert.equal(form.unpositionedSums.three.digits, '2468')
+  assert.equal(form.includeAction, '取')
+  assert.equal(form.include, '12345678')
+  assert.equal(form.repeats.三重, '除')
+  assert.equal(form.repeats.双双重, '除')
+  assert.equal(form.brothers.三兄弟, '除')
+  assert.equal(amount, '0.1')
+  assert.equal(
+    quickPick.buildQuickPickCommand(definition, form, Number(amount)),
+    '千3249678百3249678十3249678个3249678四定两数合147三数合2468含12345678除双双重除三重除三兄弟各0.1'
+  )
+  assert.equal(parseQuickPickText(text.replace('千百十个含', '除千百十个含')), undefined)
+})

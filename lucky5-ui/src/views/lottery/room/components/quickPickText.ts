@@ -27,7 +27,7 @@ const filterTokens = [
   /(?<numberSum>两数合|三数合)(?<numberSumDigits>\d+)/,
   /上奖(?<prize>\d+)/,
   /排除(?<exclude>\d+)/,
-  /含(?<include>\d+)/,
+  /(?<includePositions>[千百十个]{4})?含(?<include>\d+)/,
   /(?<complexPlay>五位二定|[二三四][定现])?复式(?<complex>\d+)/,
   /值(?:范围)?(?<min>\d+)(?:(?:值|[-－])(?<max>\d+))?/,
   /(?<shape>双双重|双重|三重|四重|[二三四]?兄弟)/,
@@ -210,6 +210,13 @@ function readFilters(definition: QuickPickDefinition, form: QuickPickForm, suffi
         form.exclude = digitsOnly(token.exclude)
       }
     } else if (token.include || token.complex) {
+      // 旧版四定的全位置“含”与普通“含”使用同一组号码。
+      if (
+        token.includePositions &&
+        (definition.command !== '四定' || new Set(token.includePositions).size !== 4 || action)
+      ) {
+        return false
+      }
       if (includeAction && includeAction !== choice) return false
       if (token.complexPlay && token.complexPlay !== definition.command) return false
       includeAction = choice
