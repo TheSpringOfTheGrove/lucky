@@ -1442,6 +1442,18 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void quickPickChecksEveryUnitAmountForTenths() {
+        assertThat(service.previewQuickPickInput("五位二定").amountsInTenths()).isTrue();
+        assertThat(service.previewQuickPickInput("047/0.30").amountsInTenths()).isTrue();
+        assertThat(service.previewQuickPickInput("047/0.37").amountsInTenths()).isFalse();
+
+        LotteryBettingService.QuickPickPreview mixed = service.previewQuickPickInput("047/0.37\n135/0.33");
+        assertThat(mixed.items()).hasSize(2);
+        assertThat(mixed.amountPrefix()).isNull();
+        assertThat(mixed.amountsInTenths()).isFalse();
+    }
+
+    @Test
     void quickPickKeepsEditableAmountsForUnpricedTextAndSinglePrices() {
         LotteryBettingService.QuickPickPreview unpriced = service.previewQuickPickInput("千12百34二定；");
         assertThat(unpriced.amountPrefix()).isEqualTo("千12百34二定各");

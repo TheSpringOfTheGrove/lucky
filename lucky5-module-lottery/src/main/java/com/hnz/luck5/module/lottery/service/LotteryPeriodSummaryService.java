@@ -2,10 +2,12 @@ package com.hnz.luck5.module.lottery.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hnz.luck5.framework.datapermission.core.util.DataPermissionUtils;
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.MessageDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
 import com.hnz.luck5.module.lottery.dal.mysql.MessageMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.OrderMapper;
+import com.hnz.luck5.module.lottery.dal.mysql.LotteryConfigMapper;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,10 +37,15 @@ public class LotteryPeriodSummaryService {
     @Resource private MessageMapper messageMapper;
     @Resource private LotteryBettingService bettingService;
     @Resource private LotteryRobotReplyTemplate robotReplyTemplate;
+    @Resource private LotteryConfigMapper lotteryConfigMapper;
 
     @Transactional(rollbackFor = Exception.class)
     public void publish(Long userId, String period) {
         if (userId == null || period == null || period.isBlank()) {
+            return;
+        }
+        if (DataPermissionUtils.executeIgnore(() -> lotteryConfigMapper.lockActiveOwner(
+                TenantContextHolder.getRequiredTenantId(), userId)) == null) {
             return;
         }
         List<MessageDO> existingSummaries = DataPermissionUtils.executeIgnore(() -> messageMapper.selectList(

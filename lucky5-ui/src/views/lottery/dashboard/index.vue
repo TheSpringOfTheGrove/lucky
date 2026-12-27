@@ -142,17 +142,19 @@ onBeforeUnmount(() => {
           <Icon icon="ion:ios-gear-outline" :size="45" />
         </div>
         <div class="dashboard-settings-card__content">
-          <label
-            v-for="item in store.switchList"
-            :key="item.key"
-            class="dashboard-settings-card__item"
-          >
-            <el-checkbox
-              :model-value="item.value"
-              @change="(value: boolean) => changeSwitch(item.key as SwitchKey, value)"
-            />
-            <span>{{ item.label }}</span>
-          </label>
+          <template v-for="item in store.switchList" :key="item.key">
+            <label class="dashboard-settings-card__item">
+              <el-checkbox
+                :model-value="item.value"
+                @change="(value: boolean) => changeSwitch(item.key as SwitchKey, value)"
+              />
+              <span>{{ item.label }}</span>
+            </label>
+            <p v-if="item.key === 'dailyClear'" class="dashboard-settings-card__notice">
+              开启后每天 06:50
+              将投分、盈亏和吃码流水统计归零，并从该时间重新统计。历史订单和账变保留，未结算订单按原流程处理。清理不改变会员积分，也不自动退分。
+            </p>
+          </template>
         </div>
       </aside>
     </div>
@@ -361,9 +363,11 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-settings-card__content {
-  display: grid;
-  grid-template-columns: repeat(3, max-content);
-  align-content: start;
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
   gap: 7px 4px;
   padding: 10px;
 }
@@ -381,7 +385,18 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-settings-card__item :deep(.el-checkbox) {
+  flex: none;
   height: 22px;
+}
+
+.dashboard-settings-card__notice {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  color: #a94442;
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
 }
 
 .dashboard-service-grid {
@@ -477,16 +492,9 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 900px) {
-  .dashboard-settings-card__content {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 600px) {
   .dashboard-top-grid,
-  .dashboard-service-grid,
-  .dashboard-settings-card__content {
+  .dashboard-service-grid {
     grid-template-columns: 1fr;
   }
 

@@ -229,6 +229,7 @@ export const previewRoomBetApi = (credential: RoomCredential, content: string, p
     content: string
     amountPrefix: string | null
     unitAmount: number | null
+    amountsInTenths?: boolean
   }>('/app-api/lottery/room/bets/preview', {
     method: 'POST',
     body: JSON.stringify({ ...credential, content, page })

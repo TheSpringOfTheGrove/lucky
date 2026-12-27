@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -31,9 +32,9 @@ public class By123DrawClient {
         return readDraws(HISTORY_URI);
     }
 
-    /** Wider history is used only when an old missing result blocks the live room. */
-    public List<Wa55MarketClient.Draw> readRecoveryDraws() {
-        return readDraws(RECOVERY_HISTORY_URI);
+    /** The provider's recovery history is scoped to one calendar date. */
+    public List<Wa55MarketClient.Draw> readRecoveryDraws(LocalDate date) {
+        return readDraws(URI.create(RECOVERY_HISTORY_URI + "&date=" + date));
     }
 
     private List<Wa55MarketClient.Draw> readDraws(URI uri) {

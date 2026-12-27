@@ -243,22 +243,55 @@ const saveBatch = async () => {
         <el-table-column label="是否拉手" width="90" align="center">
           <template #default="{ row }">{{ isPuller(row) ? '是' : '否' }}</template>
         </el-table-column>
-        <el-table-column label="幸运五比例" min-width="115" align="center">
+        <el-table-column
+          label="幸运五比例"
+          min-width="115"
+          align="center"
+          class-name="rebate-number-column"
+        >
+          <template #header>
+            <span class="rebate-normal-rate-header">幸运五比例</span>
+          </template>
           <template #default="{ row }">{{ rate(row.normalRate) }}</template>
         </el-table-column>
-        <el-table-column label="返水金额" min-width="105" align="right">
+        <el-table-column
+          label="返水金额"
+          min-width="105"
+          align="right"
+          class-name="rebate-number-column"
+        >
           <template #default="{ row }">{{ money(row.normalRebate) }}</template>
         </el-table-column>
-        <el-table-column label="龙虎比例" min-width="105" align="center">
+        <el-table-column
+          label="龙虎比例"
+          min-width="105"
+          align="center"
+          class-name="rebate-number-column"
+        >
           <template #default="{ row }">{{ rate(row.lhhRate) }}</template>
         </el-table-column>
-        <el-table-column label="返水金额" min-width="105" align="right">
+        <el-table-column
+          label="返水金额"
+          min-width="105"
+          align="right"
+          class-name="rebate-number-column"
+        >
           <template #default="{ row }">{{ money(row.dragonRebate) }}</template>
         </el-table-column>
-        <el-table-column label="拉手返水" min-width="105" align="right">
+        <el-table-column
+          label="拉手返水"
+          min-width="105"
+          align="right"
+          class-name="rebate-number-column"
+        >
           <template #default="{ row }">{{ money(row.partnerRebate) }}</template>
         </el-table-column>
-        <el-table-column label="合计返水" min-width="110" align="right">
+        <el-table-column
+          label="合计返水"
+          min-width="110"
+          align="right"
+          class-name="rebate-number-column"
+        >
           <template #default="{ row }">{{ money(rowTotal(row)) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="80" fixed="right" align="center">
@@ -523,6 +556,23 @@ const saveBatch = async () => {
 }
 
 @media (width <= 767px) {
+  .rebate-table {
+    overflow-x: auto;
+  }
+
+  .rebate-table :deep(td.rebate-number-column) {
+    white-space: nowrap;
+  }
+
+  .rebate-normal-rate-header {
+    display: inline-block;
+    line-height: 1.15;
+    vertical-align: bottom;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
   .rebate-toolbar {
     align-items: flex-start;
     flex-direction: column;

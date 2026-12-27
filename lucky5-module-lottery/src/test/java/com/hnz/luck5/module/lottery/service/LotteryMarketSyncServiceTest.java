@@ -19,7 +19,9 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -756,6 +758,34 @@ class LotteryMarketSyncServiceTest {
         assertThat(LotteryMarketSyncService.isMissingDrawBlocker(blocker, now)).isTrue();
         blocker.setStatus("SETTLED");
         assertThat(LotteryMarketSyncService.isMissingDrawBlocker(blocker, now)).isFalse();
+    }
+
+    @Test
+    void recoversPriorDayHistoryOnceForOwnersBlockedByTheSameDate() {
+        LocalDate periodDate = LocalDate.now().minusDays(2);
+        IssueDO blocker = new IssueDO();
+        blocker.setPeriod(periodDate.format(DateTimeFormatter.BASIC_ISO_DATE) + "288");
+        blocker.setStatus("CLOSED");
+        blocker.setOpenedAt(periodDate.atTime(23, 55));
+        blocker.setDrawTime(periodDate.plusDays(1).atStartOfDay());
+
+        IssueDO preview = new IssueDO();
+        preview.setTenantId(1L);
+        preview.setUserId(1L);
+        IssueDO secondPreview = new IssueDO();
+        secondPreview.setTenantId(1L);
+        secondPreview.setUserId(2L);
+        IssueMapper issueMapper = mock(IssueMapper.class);
+        when(issueMapper.selectList(any())).thenReturn(List.of(preview, secondPreview), List.of(), List.of());
+        when(issueMapper.selectOne(any())).thenReturn(blocker);
+        By123DrawClient drawClient = mock(By123DrawClient.class);
+        when(drawClient.readRecoveryDraws(periodDate)).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "issueMapper", issueMapper);
+        ReflectionTestUtils.setField(service, "by123DrawClient", drawClient);
+
+        service.repairLiveMissingDraws();
+
+        verify(drawClient).readRecoveryDraws(periodDate);
     }
 
     @Test

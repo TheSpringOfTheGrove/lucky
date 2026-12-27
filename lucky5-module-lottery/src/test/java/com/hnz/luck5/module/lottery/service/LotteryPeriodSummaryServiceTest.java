@@ -1,10 +1,13 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.MessageDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.OrderDO;
 import com.hnz.luck5.module.lottery.dal.mysql.MessageMapper;
+import com.hnz.luck5.module.lottery.dal.mysql.LotteryConfigMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +23,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,11 +34,13 @@ class LotteryPeriodSummaryServiceTest {
 
     @Mock private OrderMapper orderMapper;
     @Mock private MessageMapper messageMapper;
+    @Mock private LotteryConfigMapper lotteryConfigMapper;
 
     private LotteryPeriodSummaryService service;
 
     @BeforeEach
     void setUp() {
+        TenantContextHolder.setTenantId(1L);
         MybatisConfiguration configuration = new MybatisConfiguration();
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, ""), OrderDO.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, ""), MessageDO.class);
@@ -43,6 +49,13 @@ class LotteryPeriodSummaryServiceTest {
         ReflectionTestUtils.setField(service, "messageMapper", messageMapper);
         ReflectionTestUtils.setField(service, "bettingService", new LotteryBettingService());
         ReflectionTestUtils.setField(service, "robotReplyTemplate", new LotteryRobotReplyTemplate());
+        ReflectionTestUtils.setField(service, "lotteryConfigMapper", lotteryConfigMapper);
+        lenient().when(lotteryConfigMapper.lockActiveOwner(1L, 7L)).thenReturn(1L);
+    }
+
+    @AfterEach
+    void resetTenant() {
+        TenantContextHolder.clear();
     }
 
     @Test

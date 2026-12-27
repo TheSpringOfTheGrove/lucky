@@ -72,6 +72,10 @@ public class LotteryBettingService {
 
     public record QuickPickPreview(List<QuickPickSelection> items, String content, String amountPrefix,
                                    BigDecimal unitAmount) {
+
+        public boolean amountsInTenths() {
+            return items.stream().allMatch(item -> item.amount().stripTrailingZeros().scale() <= 1);
+        }
     }
 
     public record DrawResult(String result, List<Integer> digits, String bigSmall, String oddEven,

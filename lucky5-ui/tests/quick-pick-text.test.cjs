@@ -48,6 +48,19 @@ test('generates the complete default number list for each empty form', () => {
   }
 })
 
+test('only builds quick-pick orders with positive amounts in tenths', () => {
+  const definition = quickPick.QUICK_PICK_DEFINITIONS[0]
+  const form = quickPick.createQuickPickForm(definition)
+  for (const amount of [0.1, 0.3, 1, 10.9]) {
+    assert.equal(quickPick.isQuickPickAmount(amount), true)
+    assert.equal(quickPick.buildQuickPickCommand(definition, form, amount), `二定两数合0123456789各${amount}`)
+  }
+  for (const amount of [0, -1, 0.01, 0.37, 1.25, NaN, Infinity]) {
+    assert.equal(quickPick.isQuickPickAmount(amount), false)
+    assert.throws(() => quickPick.buildQuickPickCommand(definition, form, amount), /最多一位小数/)
+  }
+})
+
 test('generates the reference combination wording for each play', () => {
   const cases = [
     ['二定', { 千: '45', 个: '78' }, '除千45个78二定取千个合2'],

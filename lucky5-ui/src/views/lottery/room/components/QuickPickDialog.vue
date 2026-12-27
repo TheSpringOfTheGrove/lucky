@@ -9,7 +9,9 @@ import {
   buildQuickPickCommand,
   buildQuickPickExpression,
   createQuickPickForm,
+  isQuickPickAmount,
   isQuickPickPrizeDisabled,
+  QUICK_PICK_AMOUNT_MESSAGE,
   QUICK_PICK_DEFINITIONS,
   QUICK_PICK_OPPOSITE_LIMIT,
   QUICK_PICK_UNPOSITIONED_SUMS,
@@ -151,7 +153,8 @@ const inactiveAttributeHint = computed(() => {
 })
 const total = computed(() => {
   if (amountsFixed.value) return generated.value?.total ?? 0
-  return Number((noteCount.value * Math.max(0, Number(amount.value || 0))).toFixed(2))
+  const unitAmount = Number(amount.value)
+  return isQuickPickAmount(unitAmount) ? Number((noteCount.value * unitAmount).toFixed(2)) : 0
 })
 const prizeDisabled = computed(() => isQuickPickPrizeDisabled(definition.value, form.value))
 
@@ -249,6 +252,13 @@ const preview = async (content: string, displayContent?: string) => {
     // The preview API clamps the requested page to the last available page.
     const result = await previewRoomBetApi(props.credential, content, 2 ** 31 - 1)
     if (request !== previewRequest) return
+    if (
+      result.amountsInTenths === false ||
+      (result.unitAmount != null && !isQuickPickAmount(Number(result.unitAmount)))
+    ) {
+      ElMessage.warning(QUICK_PICK_AMOUNT_MESSAGE)
+      return
+    }
     numberPages.set(result.page, result.selections)
     generated.value = { ...result, displayContent }
     await scrollToNumberEnd(request)
@@ -384,8 +394,8 @@ const submitGenerated = () => {
     return
   }
   const numericAmount = Number(amount.value || 0)
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-    return ElMessage.warning('请输入正确金额')
+  if (!isQuickPickAmount(numericAmount)) {
+    return ElMessage.warning(QUICK_PICK_AMOUNT_MESSAGE)
   }
   emit('submit', `${result.amountPrefix}${numericAmount}`)
 }

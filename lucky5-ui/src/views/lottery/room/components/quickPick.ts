@@ -1,5 +1,6 @@
 export const QUICK_PICK_POSITIONS = ['千', '百', '十', '个', '五'] as const
 export const QUICK_PICK_OPPOSITE_LIMIT = 10
+export const QUICK_PICK_AMOUNT_MESSAGE = '单注金额最少 0.1，最多一位小数'
 export const QUICK_PICK_UNPOSITIONED_SUMS = [
   { key: 'two', label: '两数合', count: 2 },
   { key: 'three', label: '三数合', count: 3 }
@@ -453,12 +454,14 @@ export const quickPickFormPreviewInput = (expression: string) => {
   return /^(?:[千百十个五]+\d+)+(?:[二三]定|五位二定)/.test(content) ? `取${content}` : content
 }
 
+export const isQuickPickAmount = (amount: number) => amount > 0 && /^\d+(?:\.\d)?$/.test(String(amount))
+
 export const buildQuickPickCommand = (
   definition: QuickPickDefinition,
   form: QuickPickForm,
   amount: number
 ) => {
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('请输入正确金额')
+  if (!isQuickPickAmount(amount)) throw new Error(QUICK_PICK_AMOUNT_MESSAGE)
   const expression = buildQuickPickExpression(definition, form)
   const command = expression === definition.command ? fullPlayCommand(definition) : expression
   return `${command}各${Number(amount)}`
