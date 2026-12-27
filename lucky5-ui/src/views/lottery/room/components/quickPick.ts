@@ -1,9 +1,14 @@
 export const QUICK_PICK_POSITIONS = ['千', '百', '十', '个', '五'] as const
+export const QUICK_PICK_OPPOSITE_LIMIT = 10
+export const QUICK_PICK_UNPOSITIONED_SUMS = [
+  { key: 'two', label: '两数合', count: 2 },
+  { key: 'three', label: '三数合', count: 3 }
+] as const
 
 export type QuickPickPosition = (typeof QUICK_PICK_POSITIONS)[number]
 export type QuickPickChoice = '' | '取' | '除'
 export type QuickPickKind = 'fixed' | 'current' | 'fifth'
-export type QuickPickUnpositionedSum = '' | 'two' | 'three'
+type QuickPickUnpositionedSum = (typeof QUICK_PICK_UNPOSITIONED_SUMS)[number]['key']
 
 export interface QuickPickDefinition {
   label: string
@@ -16,6 +21,7 @@ export interface QuickPickDefinition {
 export interface QuickPickSumRule {
   positions: QuickPickPosition[]
   digits: string
+  action?: QuickPickChoice
 }
 
 export interface QuickPickAttributeRule {
@@ -30,10 +36,11 @@ export interface QuickPickForm {
   rotationAction: QuickPickChoice
   sumAction: QuickPickChoice
   sumRules: QuickPickSumRule[]
-  unpositionedSumType: QuickPickUnpositionedSum
-  unpositionedSum: string
+  unpositionedSums: Record<QuickPickUnpositionedSum, { enabled: boolean; digits: string }>
   allTurn: string
   prize: string
+  prizeMode: 'filter' | 'template' | 'groups'
+  prizeGroups: string
   exclude: string
   multiplierPositions: QuickPickPosition[]
   includeAction: QuickPickChoice
@@ -46,6 +53,7 @@ export interface QuickPickForm {
   oppositeAction: QuickPickChoice
   opposites: string[]
   attributes: Record<'单' | '双' | '大' | '小', QuickPickAttributeRule>
+  combineAttributes: boolean
 }
 
 export const QUICK_PICK_DEFINITIONS: QuickPickDefinition[] = [
@@ -65,10 +73,14 @@ export const createQuickPickForm = (definition: QuickPickDefinition): QuickPickF
   rotationAction: definition.kind === 'current' ? '取' : '',
   sumAction: '取',
   sumRules: Array.from({ length: 4 }, () => ({ positions: [], digits: '' })),
-  unpositionedSumType: '',
-  unpositionedSum: '',
+  unpositionedSums: {
+    two: { enabled: false, digits: '' },
+    three: { enabled: false, digits: '' }
+  },
   allTurn: '',
   prize: '',
+  prizeMode: 'filter',
+  prizeGroups: '',
   exclude: '',
   multiplierPositions: [],
   includeAction: '取',
@@ -80,6 +92,7 @@ export const createQuickPickForm = (definition: QuickPickDefinition): QuickPickF
   brothers: { 二兄弟: '', 三兄弟: '', 四兄弟: '' },
   oppositeAction: '',
   opposites: ['', '', ''],
+  combineAttributes: false,
   attributes: {
     单: { action: '', positions: [] },
     双: { action: '', positions: [] },
@@ -107,9 +120,12 @@ export const quickPickBrotherOptions = (definition: QuickPickDefinition): string
 const uniqueDigits = (value: string) => [...new Set(value.replace(/\D/g, ''))].join('')
 const rawDigits = (value: string) => value.replace(/\D/g, '')
 
+export const isQuickPickOppositeGroup = (value: string) =>
+  /^\d+$/.test(value) && value.length <= QUICK_PICK_OPPOSITE_LIMIT && new Set(value).size >= 2
+
 const hasFilters = (form: QuickPickForm) =>
   form.sumRules.some((item) => item.positions.length >= 2 && uniqueDigits(item.digits)) ||
-  (Boolean(form.unpositionedSumType) && uniqueDigits(form.unpositionedSum)) ||
+  Object.values(form.unpositionedSums).some((item) => item.enabled && uniqueDigits(item.digits)) ||
   uniqueDigits(form.prize) ||
   uniqueDigits(form.exclude) ||
   uniqueDigits(form.include) ||
@@ -141,6 +157,12 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
     .filter((item) => item.digits)
   const pools = form.pools.slice(0, definition.count).map(uniqueDigits)
   if (form.rotationAction) {
+    if (allTurn && definition.kind === 'fixed') {
+      if (form.rotationAction === '除') throw new Error('全转和配数同时填写时，请选择取配数')
+      const paired = pools.filter(Boolean)
+      if (!paired.length) throw new Error('请至少填写一组配数')
+      return `${allTurn}全倒配${paired.join('配')}${definition.command}`
+    }
     if (pools.some((item) => !item))
       throw new Error(`${definition.label}配数全转需要填写 ${definition.count} 组配数`)
     return `${form.rotationAction === '除' ? '除' : ''}${pools
@@ -166,9 +188,26 @@ const buildBase = (definition: QuickPickDefinition, form: QuickPickForm) => {
 
 const buildAttributeFilters = (definition: QuickPickDefinition, form: QuickPickForm) => {
   const positions = quickPickPositions(definition)
+  const attributes = ['单', '双', '大', '小'] as const
+  if (form.combineAttributes) {
+    const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
+    let action: QuickPickChoice = ''
+    for (const attribute of attributes) {
+      const rule = form.attributes[attribute]
+      if (!rule.action || !rule.positions.length) continue
+      if (action && action !== rule.action) throw new Error('属性组合必须统一选择取或除')
+      action = rule.action
+      for (const position of rule.positions) {
+        const index = positions.indexOf(position)
+        if (index < 0 || pattern[index] !== '+') throw new Error('属性组合每个位置只能选择一项')
+        pattern[index] = attribute
+      }
+    }
+    return action ? `${action}${pattern.join('')}` : ''
+  }
   const filters: string[] = []
   for (const action of ['取', '除'] as const) {
-    for (const attribute of ['单', '双', '大', '小'] as const) {
+    for (const attribute of attributes) {
       const rule = form.attributes[attribute]
       if (rule.action !== action) continue
       const pattern = Array.from({ length: Math.max(4, definition.positionCount) }, () => '+')
@@ -190,6 +229,16 @@ export const hasQuickPickMultiplierBase = (definition: QuickPickDefinition, form
   Boolean(rawDigits(form.allTurn) || uniqueDigits(form.complex))
 
 export const buildQuickPickExpression = (definition: QuickPickDefinition, form: QuickPickForm) => {
+  if (form.prizeMode === 'template') {
+    if (!/^\d$/.test(form.prize)) throw new Error('单数字上奖请输入一个数字')
+    return `${form.prize}上奖`
+  }
+  if (form.prizeMode === 'groups') {
+    if (!/^\d+$/.test(form.prize) || !/^[1-9]\d*$/.test(form.prizeGroups)) {
+      throw new Error('请填写上奖号码和有效组数')
+    }
+    return `${form.prize}上奖${form.prizeGroups}组`
+  }
   const positions = quickPickPositions(definition)
   if (form.multiplierPositions.length) {
     if (definition.kind === 'current' || definition.label === '四字定') {
@@ -213,15 +262,17 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
     const digits = uniqueDigits(item.digits)
     if (!digits && selected.length === 0) continue
     if (!digits || selected.length < 2) throw new Error('合分必须选择至少两个位置并填写合数')
-    value += `${form.sumAction || '取'}${selected.join('')}合${digits}`
+    value += `${item.action || form.sumAction || '取'}${selected.join('')}合${digits}`
   }
-  if (form.unpositionedSumType) {
-    const digits = uniqueDigits(form.unpositionedSum)
+  for (const sum of QUICK_PICK_UNPOSITIONED_SUMS) {
+    const rule = form.unpositionedSums[sum.key]
+    if (!rule.enabled) continue
+    const digits = uniqueDigits(rule.digits)
     if (!digits) throw new Error('请填写不定位胆合分')
-    if (form.unpositionedSumType === 'three' && definition.count < 3) {
-      throw new Error('当前玩法不支持三数合')
+    if (definition.count < sum.count) {
+      throw new Error(`当前玩法不支持${sum.label}`)
     }
-    value += `${form.unpositionedSumType === 'three' ? '三数合' : '两数合'}${digits}`
+    value += `${sum.label}${digits}`
   }
   if (form.prize) value += `上奖${rawDigits(form.prize)}`
   if (form.exclude) value += `排除${uniqueDigits(form.exclude)}`
@@ -249,8 +300,8 @@ export const buildQuickPickExpression = (definition: QuickPickDefinition, form: 
       value += `${form.oppositeAction}对数`
     } else {
       for (const digits of groups) {
-        if (digits.length !== 2 || digits[0] === digits[1]) {
-          throw new Error('每组对数必须填写两个不同数字')
+        if (!isQuickPickOppositeGroup(digits)) {
+          throw new Error('每组对数最多填写10位，至少包含两个不同数字')
         }
         value += `${form.oppositeAction}对数${digits}`
       }
