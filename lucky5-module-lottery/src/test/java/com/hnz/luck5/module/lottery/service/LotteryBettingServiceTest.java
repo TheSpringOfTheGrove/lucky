@@ -1152,6 +1152,8 @@ class LotteryBettingServiceTest {
         String suffix = "除三兄弟值范围7-29排除39除两对数各1";
         assertThatThrownBy(() -> service.parse(prefix + "取兄弟" + suffix, odds))
                 .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("四定取兄弟各1", odds))
+                .hasMessageContaining("无法识别");
         assertThat(service.parse(prefix + "取两兄弟" + suffix, odds)).hasSize(1_536);
     }
 
@@ -1166,6 +1168,20 @@ class LotteryBettingServiceTest {
                 .containsExactlyElementsOf(service.parse(command.replace("取兄弟", "取两兄弟"), odds));
         assertThat(parsed.items().stream().map(LotteryBettingService.ParsedBet::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("1196.8");
+    }
+
+    @Test
+    void acceptsBareTwoSiblingTakeAfterFourFixedPositionSums() {
+        String expression = "四定千百合923814567两数合12三数合3546千百十个合147369580"
+                + "除含9除对数168除两双重三重四重取兄弟除大单单单";
+        String command = expression + "各1";
+        LotteryBettingService.ParsedCommand parsed = service.parseCommands(command, odds).get(0);
+
+        assertThat(parsed.content()).isEqualTo(command);
+        assertThat(parsed.items()).hasSize(2_395)
+                .containsExactlyElementsOf(service.parse(command.replace("取兄弟", "取两兄弟"), odds));
+        assertThat(parsed.items().stream().map(LotteryBettingService.ParsedBet::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("2395");
     }
 
     @Test
