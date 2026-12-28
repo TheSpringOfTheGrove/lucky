@@ -1191,6 +1191,79 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void parsesCombinedFourFixedCommandsWithPositionSumsAndBareSiblingTake() {
+        String filters = "千百十个合123456980百十个合123458096千个合123456789两数合2340三数合05678"
+                + "除小小大单取值5-29取兄弟各0.2";
+        String first = "四定" + filters;
+        String second = "四定配376049配023548配567901" + filters;
+        String combined = first + "," + second;
+
+        List<LotteryBettingService.ParsedCommand> commands = service.parseCommands(combined, odds);
+        assertThat(commands).extracting(LotteryBettingService.ParsedCommand::content).containsExactly(first, second);
+        assertThat(commands.get(0).items()).hasSize(4_192);
+        assertThat(commands.get(1).items()).hasSize(3_984)
+                .containsExactlyElementsOf(service.parse(second.replace("取兄弟", "取两兄弟"), odds));
+        List<LotteryBettingService.ParsedBet> bets = service.parse(combined, odds);
+        assertThat(bets).hasSize(8_176);
+        assertThat(service.previewQuickPickInput(combined).items()).isEqualTo(quickPickSelections(bets));
+    }
+
+    @Test
+    void acceptsClosingPairMarkerBeforeImplicitFourFixedFilters() {
+        String prefix = "123405配567489配";
+        String filters = "除值18除两双重除三重除四兄弟两数合0246三数合01789含245680"
+                + "除双单双双除小小大小取两兄弟除8千各0.2";
+        String command = prefix + filters;
+
+        LotteryBettingService.ParsedCommand parsed = service.parseCommands(command, odds).get(0);
+        assertThat(parsed.content()).isEqualTo(command);
+        assertThat(parsed.items()).hasSize(4_413)
+                .containsExactlyElementsOf(service.parse(prefix + "四定" + filters, odds));
+        assertThat(service.previewQuickPickInput(command).items()).isEqualTo(quickPickSelections(parsed.items()));
+        assertThatThrownBy(() -> service.parse(prefix + "各0.2", odds)).hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void roomKeepsTheValidHalfOfTheReportedCombinedCommand() {
+        String filters = "千百十个合123456980百十个合123458096千个合123456789两数合2340三数合05678"
+                + "除小小大单取值5-29";
+        String valid = "四定" + filters + "各0.2";
+        String invalid = "四定配376049配023548配567901" + filters + "各取兄弟0.2";
+
+        var result = service.parseRoomCommands(valid + "," + invalid, odds, bet -> true);
+        assertThat(result.accepted()).extracting(LotteryBettingService.ParsedCommand::content).containsExactly(valid);
+        assertThat(result.rejected()).extracting(LotteryBettingService.RejectedCommand::content).containsExactly(invalid);
+        assertThat(result.accepted().get(0).items()).hasSize(5_905);
+        assertThat(result.accepted().get(0).items().stream().map(LotteryBettingService.ParsedBet::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("1181.0");
+    }
+
+    @Test
+    void roomAcceptsValidCommandsBeforeAndAfterInvalidCommandsAndPreservesDuplicates() {
+        var result = service.parseRoomCommands("错误\n1234各1,坏指令各1,5678各1\n1234各1", odds, bet -> true);
+
+        assertThat(result.accepted()).extracting(LotteryBettingService.ParsedCommand::content)
+                .containsExactly("1234各1", "5678各1", "1234各1");
+        assertThat(result.rejected()).extracting(LotteryBettingService.RejectedCommand::content)
+                .containsExactly("错误", "坏指令各1");
+        assertThatThrownBy(() -> service.parseRoomCommands("错误,坏指令各1", odds, bet -> true))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void roomPreservesSharedAmountAndRejectsOnlyTheCommandExceedingItsLimit() {
+        OddDO fixed = odd("regex4d", "四定位", "9600");
+        fixed.setMaxLimit(new BigDecimal("2"));
+        var result = service.parseRoomCommands("1234,5678各1,9012各3,错误", List.of(fixed), bet -> true);
+
+        assertThat(result.accepted().stream().flatMap(command -> command.items().stream()))
+                .extracting(LotteryBettingService.ParsedBet::selection).containsExactly("1234", "5678");
+        assertThat(result.rejected()).extracting(LotteryBettingService.RejectedCommand::content)
+                .containsExactly("9012各3", "错误");
+        assertThat(result.rejected().get(0).error().getCode()).isEqualTo(BET_AMOUNT_ABOVE_MAX.getCode());
+    }
+
+    @Test
     void twoOppositePairsRequireTwoDisjointPositionPairs() {
         assertThat(service.parse("四定取两对数各1", odds)).hasSize(270)
                 .extracting(LotteryBettingService.ParsedBet::selection)
