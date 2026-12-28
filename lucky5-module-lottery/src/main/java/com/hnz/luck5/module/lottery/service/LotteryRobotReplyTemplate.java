@@ -8,6 +8,11 @@ import java.math.RoundingMode;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_LIMIT_INVALID;
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.PLAY_TYPE_DISABLED;
 
 /**
  * Centralized text templates for member-facing robot replies.
@@ -17,6 +22,12 @@ import java.util.List;
  */
 @Component
 public class LotteryRobotReplyTemplate {
+
+    private static final String INVALID_COMMAND_FORMAT = "交房源样式错误";
+    private static final String PLAY_NOT_ENABLED = "当前玩法未开启";
+    private static final Pattern REJECTED_COMMAND_BLOCK = Pattern.compile(
+            "(?m)^\\[[^\\r\\n]*\\]\\R(?:" + INVALID_COMMAND_FORMAT + "|" + PLAY_NOT_ENABLED
+                    + "|" + Pattern.quote(BET_LIMIT_INVALID.getMsg()) + ")\\R");
 
     private final LotteryBettingService bettingService = new LotteryBettingService();
 
@@ -236,7 +247,7 @@ public class LotteryRobotReplyTemplate {
     public String betRejected(String memberName, String content, String reason) {
         if ("指令错误".equals(reason)) {
             String original = content == null ? "" : content.strip();
-            return "@" + memberName + "\n[" + original + "]\n交房源样式错误";
+            return "@" + memberName + "\n[" + original + "]\n" + INVALID_COMMAND_FORMAT;
         }
         return "@" + memberName + "\n下注失败\n" + reason;
     }
@@ -244,6 +255,32 @@ public class LotteryRobotReplyTemplate {
     public String betReceipt(String memberName, String period, String content, int sequence, int itemCount,
                              BigDecimal amount, BigDecimal balance) {
         return betReceipt(memberName, period, content, sequence, itemCount, amount, balance, "点击退码");
+    }
+
+    public String betReceipt(String memberName, String period, String content, int sequence, int itemCount,
+                             BigDecimal amount, BigDecimal balance,
+                             List<LotteryBettingService.RejectedCommand> rejected) {
+        if (rejected.isEmpty()) return betReceipt(memberName, period, content, sequence, itemCount, amount, balance);
+
+        String receipt = renderBetReceipt(memberName, period, content, sequence, itemCount, amount, balance, "点击退码");
+        int commandStart = receipt.indexOf('\n', receipt.indexOf('\n') + 1) + 1;
+        StringBuilder combined = new StringBuilder(receipt.substring(0, commandStart));
+        for (LotteryBettingService.RejectedCommand command : rejected) {
+            combined.append('[').append(command.content().replaceAll("\\R+", " ").strip()).append("]\n")
+                    .append(partialRejectionReason(command)).append('\n');
+        }
+        return combined.append(receipt.substring(commandStart)).toString();
+    }
+
+    private String partialRejectionReason(LotteryBettingService.RejectedCommand command) {
+        Integer code = command.error().getCode();
+        if (BET_LIMIT_INVALID.getCode().equals(code)) return BET_LIMIT_INVALID.getMsg();
+        if (PLAY_TYPE_DISABLED.getCode().equals(code)) return PLAY_NOT_ENABLED;
+        return INVALID_COMMAND_FORMAT;
+    }
+
+    public String withoutRejectedCommands(String receipt) {
+        return REJECTED_COMMAND_BLOCK.matcher(receipt).replaceAll("");
     }
 
     public String betReceiptAwaitingDetails(String memberName, String period, String content, int sequence,
@@ -266,7 +303,12 @@ public class LotteryRobotReplyTemplate {
 
     private String betReceipt(String memberName, String period, String content, int sequence, int itemCount,
                               BigDecimal amount, BigDecimal balance, String action) {
-        return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period) + "\n" + displayCommands(content)
+        return renderBetReceipt(memberName, period, displayCommands(content), sequence, itemCount, amount, balance, action);
+    }
+
+    private String renderBetReceipt(String memberName, String period, String commands, int sequence, int itemCount,
+                                    BigDecimal amount, BigDecimal balance, String action) {
+        return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period) + "\n" + commands
                 + "\n【户型审核成功】√√\n【编号】" + sequence
                 + "\n【套内】:" + itemCount + "\n【套外】:" + receiptMoney(amount)
                 + "\n【面积】:" + receiptMoney(balance) + "\n\n" + action;
@@ -285,6 +327,7 @@ public class LotteryRobotReplyTemplate {
         if (receipt == null || receipt.isBlank()) {
             return "";
         }
+        receipt = withoutRejectedCommands(receipt);
         if (receipt.contains("订单号")) {
             return "@" + memberName + "\n下注成功"
                     + (receipt.contains("点击退码") ? "\n点击退码" : "");
