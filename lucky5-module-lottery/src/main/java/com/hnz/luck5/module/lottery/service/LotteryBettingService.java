@@ -1,9 +1,11 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.framework.common.exception.ServiceException;
 import com.hnz.luck5.module.lottery.dal.dataobject.OddDO;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -14,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,6 +49,7 @@ public class LotteryBettingService {
                     + "(?:\\d+?(?:\\.\\d{1,2}?)?|\\.\\d{1,2}?)"
                     + "(?=$|[，,、；;/@\\s]+|(?=[^，,、；;./@\\s].*?"
                     + COMMAND_AMOUNT_START_PATTERN + "))");
+    private static final Pattern COMMAND_SEPARATOR = Pattern.compile("[，,、；;\\r\\n]+|\\\\\\h*\\R");
     private static final Map<Character, Integer> POSITION_INDEX = Map.of(
             '头', 0, '千', 0, '百', 1, '十', 2, '尾', 3, '个', 3, '五', 4);
     private static final Map<Character, Integer> CHINESE_COUNT = Map.of('一', 1, '二', 2, '三', 3, '四', 4);
@@ -58,6 +62,12 @@ public class LotteryBettingService {
      * the exact accepted interpretation once, rather than parsing the text again at query or settlement time.
      */
     public record ParsedCommand(String content, List<ParsedBet> items) {
+    }
+
+    public record RejectedCommand(String content, ServiceException error) {
+    }
+
+    public record RoomCommands(List<ParsedCommand> accepted, List<RejectedCommand> rejected) {
     }
 
     public record DrawResult(String result, List<Integer> digits, String bigSmall, String oddEven,
@@ -73,6 +83,62 @@ public class LotteryBettingService {
             }
         }
         return result;
+    }
+
+    public RoomCommands parseRoomCommands(String rawContent, List<OddDO> odds, Predicate<ParsedBet> allowedPlay) {
+        List<String> commands;
+        try {
+            commands = splitCommands(rawContent);
+        } catch (ServiceException error) {
+            commands = splitRoomCommandAtSeparators(trimCommandSeparators(rawContent));
+            if (!BET_CONTENT_INVALID.getCode().equals(error.getCode()) || commands.isEmpty()) throw error;
+        }
+        var pending = new ArrayDeque<>(commands);
+        List<ParsedCommand> accepted = new ArrayList<>();
+        List<RejectedCommand> rejected = new ArrayList<>();
+        int itemCount = 0;
+        while (!pending.isEmpty()) {
+            String command = pending.removeFirst();
+            List<ParsedBet> items;
+            try {
+                items = parseSingle(command, odds);
+                if (!items.stream().allMatch(allowedPlay)) throw exception(PLAY_TYPE_DISABLED);
+            } catch (ServiceException error) {
+                if (BET_CONTENT_INVALID.getCode().equals(error.getCode())) {
+                    List<String> parts = splitRoomCommandAtSeparators(command);
+                    if (!parts.isEmpty()) {
+                        for (int index = parts.size() - 1; index >= 0; index--) pending.addFirst(parts.get(index));
+                        continue;
+                    }
+                } else if (!Set.of(BET_LIMIT_INVALID.getCode(),
+                        PLAY_TYPE_DISABLED.getCode()).contains(error.getCode())) {
+                    throw error;
+                }
+                rejected.add(new RejectedCommand(command, error));
+                continue;
+            }
+            itemCount += items.size();
+            if (itemCount > MAX_COMBINED_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
+            accepted.add(new ParsedCommand(command, items));
+        }
+        if (itemCount == 0) throw rejected.isEmpty() ? exception(BET_CONTENT_INVALID) : rejected.get(0).error();
+        return new RoomCommands(List.copyOf(accepted), List.copyOf(rejected));
+    }
+
+    private List<String> splitRoomCommandAtSeparators(String command) {
+        List<String> explicit = splitExplicitCommands(command);
+        if (explicit.size() <= 1) return List.of();
+
+        // Keep grouped numbers with a shared amount together, even if a later command is invalid.
+        Matcher amounts = COMMAND_AMOUNT_PATTERN.matcher(command);
+        Matcher separators = COMMAND_SEPARATOR.matcher(command);
+        while (amounts.find()) {
+            if (!separators.region(amounts.end(), command.length()).find()
+                    || !command.substring(amounts.end(), separators.start()).isBlank()) continue;
+            String rest = command.substring(separators.end()).strip();
+            if (!rest.isEmpty()) return List.of(command.substring(0, amounts.end()).strip(), rest);
+        }
+        return explicit;
     }
 
     public List<ParsedCommand> parseCommands(String rawContent, List<OddDO> odds) {
@@ -1991,10 +2057,14 @@ public class LotteryBettingService {
             if (pools.size() < 2 || pools.size() > count) throw exception(BET_CONTENT_INVALID);
             return new RotatedFixed(pools, count, "除".equals(modeFirst.group(2)));
         }
-        Matcher matcher = Pattern.compile("^(取|除)?(?:配)?([0-9]+(?:配[0-9]+)+)配?([二三四])(?:字)?定")
+        Matcher matcher = Pattern.compile("^(取|除)?(?:配)?([0-9]+(?:配[0-9]+)+)"
+                        + "(?:配?([二三四])(?:字)?定|配(?=.+))")
                 .matcher(expression);
         if (!matcher.find()) return null;
-        int count = CHINESE_COUNT.get(matcher.group(3).charAt(0));
+        // A closing 配 before valid filters can stand for 配四定 in the legacy suffix form.
+        String mode = matcher.group(3);
+        if (mode == null && !validateDocumentFilters(expression.substring(matcher.end()))) return null;
+        int count = mode == null ? 4 : CHINESE_COUNT.get(mode.charAt(0));
         List<Set<Character>> pools = Arrays.stream(matcher.group(2).split("配"))
                 .map(this::chars)
                 .toList();
@@ -2152,8 +2222,7 @@ public class LotteryBettingService {
         List<String> inheritedMultilineCommands = splitInheritedMultilineCommands(value);
         if (inheritedMultilineCommands != null) return inheritedMultilineCommands;
         // A copied Markdown line break may leave a backslash after the amount.
-        List<String> explicitCommands = Arrays.stream(value.split("[，,、；;\\r\\n]+|\\\\\\h*\\R"))
-                .map(String::trim).filter(command -> !command.isEmpty()).toList();
+        List<String> explicitCommands = splitExplicitCommands(value);
         if (explicitCommands.size() > 1 && explicitCommands.stream().allMatch(this::hasAmountSuffix)) {
             return explicitCommands.stream().flatMap(command -> splitCommands(command).stream()).toList();
         }
@@ -2182,6 +2251,14 @@ public class LotteryBettingService {
         String remaining = value.substring(start).replaceAll(separatorPattern, "");
         if (!remaining.isEmpty() || commands.size() <= 1) return List.of(value);
         return commands;
+    }
+
+    private List<String> splitExplicitCommands(String value) {
+        return COMMAND_SEPARATOR.splitAsStream(value).map(String::trim).filter(command -> !command.isEmpty()).toList();
+    }
+
+    private String trimCommandSeparators(String rawContent) {
+        return rawContent == null ? "" : rawContent.trim().replaceFirst("[，,、；;\\s]+$", "");
     }
 
     /**
@@ -2325,7 +2402,8 @@ public class LotteryBettingService {
         }
         if (normalized.contains("取兄弟") && Pattern.compile(
                         "^(?:除配[0-9]+配[0-9]+四(?:字)?定(?:位)?"
-                                + "|四(?:字)?定(?:位)?(?:取|除)?[头千百十尾个]{2,4}合[0-9]+)")
+                                + "|四(?:字)?定(?:位)?(?:(?:取|除)?配[0-9]+(?:配[0-9]+){1,3})?"
+                                + "(?:取|除)?[头千百十尾个]{2,4}合[0-9]+)")
                 .matcher(normalized).find()) {
             normalized = normalized.replace("取兄弟", "取两兄弟");
         }

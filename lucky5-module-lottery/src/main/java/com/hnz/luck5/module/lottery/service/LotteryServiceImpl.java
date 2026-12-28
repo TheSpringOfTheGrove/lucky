@@ -134,7 +134,7 @@ public class LotteryServiceImpl implements LotteryService {
     private record BetResult(Long messageId, String orderId, String member, String period, BigDecimal amount,
                              BigDecimal balance, int itemCount, int periodSequence,
                              List<LotteryBettingService.ParsedBet> items, String status, String deliveryMode,
-                             String marketStatus, boolean duplicate) {
+                             String marketStatus, boolean duplicate, String reply) {
     }
 
     private record CancelResult(String id, String status, BigDecimal refunded) {
@@ -1858,7 +1858,7 @@ public class LotteryServiceImpl implements LotteryService {
     }
 
     private BetResult placeBetInternal(LotteryReqVO.PlaceBet reqVO, String actor, String requestedOrderType,
-                                       String followId, boolean enforceDuplicateInterval) {
+                                       String followId, boolean roomSubmission) {
         long placementStartedAt = System.nanoTime();
         MemberDO member = StrUtil.isNotBlank(reqVO.getMemberId()) ? requireMember(reqVO.getMemberId())
                 : findMemberByName(reqVO.getMemberName());
@@ -1909,14 +1909,23 @@ public class LotteryServiceImpl implements LotteryService {
         }
         if (issueFreshnessPolicy.isStale(issue)) throw exception(ISSUE_SOURCE_STALE);
         if (issueFreshnessPolicy.isBettingClosed(issue)) throw exception(ISSUE_NOT_OPEN);
-        if (enforceDuplicateInterval) duplicateBetGuard.check(member, reqVO.getContent());
         List<OddDO> odds = getEffectiveOdds(member.getUserId());
+        int playType = 0;
         long parseStartedAt = System.nanoTime();
-        List<LotteryBettingService.ParsedCommand> parsedCommands = bettingService.parseCommands(reqVO.getContent(), odds);
+        LotteryBettingService.RoomCommands commands = roomSubmission
+                ? bettingService.parseRoomCommands(reqVO.getContent(), odds, bet -> isPlayAllowed(playType, bet))
+                : new LotteryBettingService.RoomCommands(bettingService.parseCommands(reqVO.getContent(), odds), List.of());
+        List<LotteryBettingService.ParsedCommand> parsedCommands = commands.accepted();
         List<LotteryBettingService.ParsedBet> parsed = parsedCommands.stream()
                 .flatMap(command -> command.items().stream()).toList();
         long parseElapsedMs = elapsedMillis(parseStartedAt);
-        if (parsed.stream().anyMatch(item -> "龙虎".equals(item.play()))) throw exception(PLAY_TYPE_DISABLED);
+        if (!roomSubmission && parsed.stream().anyMatch(bet -> !isPlayAllowed(playType, bet))) {
+            throw exception(PLAY_TYPE_DISABLED);
+        }
+        String originalContent = reqVO.getContent().trim();
+        String acceptedContent = commands.rejected().isEmpty() ? originalContent : parsedCommands.stream()
+                .map(LotteryBettingService.ParsedCommand::content).collect(Collectors.joining("\n"));
+        if (roomSubmission) duplicateBetGuard.check(member, acceptedContent);
         BigDecimal total = money(parsed.stream().map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
         if (value(member.getBalance(), ZERO).compareTo(total) < 0) throw exception(MEMBER_BALANCE_NOT_ENOUGH);
         // A market capability rejection is shown as a normal robot reply by the room handler. Validate it
@@ -1954,7 +1963,7 @@ public class LotteryServiceImpl implements LotteryService {
 
         order.setMemberId(member.getId());
         order.setMemberName(member.getName());
-        order.setContent(reqVO.getContent().trim());
+        order.setContent(acceptedContent);
         order.setAmount(total);
         BigDecimal dragonBetAmount = money(parsed.stream().filter(item -> "龙虎".equals(item.play()))
                 .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
@@ -2008,7 +2017,7 @@ public class LotteryServiceImpl implements LotteryService {
         message.setMemberId(member.getId());
         message.setMember(member.getName());
         message.setPeriod(order.getPeriod());
-        message.setContent(order.getContent());
+        message.setContent(originalContent);
         message.setStatus("已下单");
         message.setOrderId(order.getId());
         message.setExternalId(reqVO.getExternalId());
@@ -2016,7 +2025,7 @@ public class LotteryServiceImpl implements LotteryService {
         message.setCommandType("BET");
         message.setMessageType(orderType);
         message.setReply(roomDisplayText(robotReplyTemplate.betReceipt(member.getName(), order.getPeriod(), order.getContent(),
-                periodSequence, parsed.size(), total, balance)));
+                periodSequence, parsed.size(), total, balance, commands.rejected())));
         message.setProcessedAt(LocalDateTime.now());
         message.setCreateTime(roomMessageCreateTime(reqVO.getSentAt()));
         message.setUserId(member.getUserId());
@@ -2028,7 +2037,16 @@ public class LotteryServiceImpl implements LotteryService {
                 itemBuildElapsedMs, itemInsertElapsedMs, postInsertStartedAt);
         return new BetResult(message.getId(), order.getId(), member.getName(), order.getPeriod(), total, balance,
                 parsed.size(), periodSequence, parsed.stream().limit(20).toList(), order.getStatus(), order.getDeliveryMode(),
-                order.getMarketStatus(), false);
+                order.getMarketStatus(), false, message.getReply());
+    }
+
+    private boolean isPlayAllowed(int playType, LotteryBettingService.ParsedBet bet) {
+        boolean dragonTiger = "龙虎".equals(bet.play());
+        return switch (playType) {
+            case 0 -> !dragonTiger;
+            case 1 -> dragonTiger;
+            default -> true;
+        };
     }
 
     private List<BetItemDO> materializedBetItems(OrderDO order, List<LotteryBettingService.ParsedBet> parsed) {
@@ -3057,17 +3075,7 @@ public class LotteryServiceImpl implements LotteryService {
             if (isSafeBetRejection(ex)) return betRejectedReply(member, reqVO, ex);
             throw ex;
         }
-        String reply = robotReplyTemplate.betReceipt(result.member(), result.period(), content,
-                result.periodSequence(), result.itemCount(), result.amount(), result.balance());
-        MessageDO message = messageMapper.selectById(result.messageId());
-        if (message != null) {
-            message.setCommandType("BET");
-            message.setReply(roomDisplayText(reply));
-            message.setProcessedAt(LocalDateTime.now());
-            messageMapper.updateById(message);
-        }
         Map<String, Object> response = betResultMap(result);
-        response.put("reply", reply);
         response.put("commandType", "BET");
         return response;
     }
@@ -3658,8 +3666,11 @@ public class LotteryServiceImpl implements LotteryService {
         boolean own = Objects.equals(item.getMemberId(), member.getId())
                 || item.getMemberId() == null && Objects.equals(item.getMember(), member.getName());
         String playerReply = roomRobotReply(item);
-        if (playerReply.contains("盘口") || playerReply.contains("外盘")) {
+        String acceptedReply = "BET".equals(item.getCommandType())
+                ? robotReplyTemplate.withoutRejectedCommands(playerReply) : playerReply;
+        if (acceptedReply.contains("盘口") || acceptedReply.contains("外盘")) {
             playerReply = "";
+            acceptedReply = "";
         }
         result.put("own", own);
         boolean adminTransfer = StrUtil.startWith(item.getExternalId(), "admin-transfer:");
@@ -3678,8 +3689,8 @@ public class LotteryServiceImpl implements LotteryService {
             String messageStatus = value(item.getStatus(), "");
             result.put("status", Set.of("已退码", "退码处理中", "退码待确认", "退码失败").contains(messageStatus)
                     ? messageStatus
-                    : playerReply.isBlank() ? "处理中"
-                            : playerReply.contains("下注失败") ? "失败" : "成功");
+                    : acceptedReply.isBlank() ? "处理中"
+                            : acceptedReply.contains("下注失败") ? "失败" : "成功");
         }
         if (!own) {
             result.put("orderId", "BET".equals(item.getCommandType())
@@ -3959,7 +3970,10 @@ public class LotteryServiceImpl implements LotteryService {
     private Map<String, Object> balanceNotEnoughReply(MemberDO member, LotteryReqVO.IncomingMessage reqVO) {
         BigDecimal required = ZERO;
         try {
-            required = money(bettingService.parse(reqVO.getContent(), getEffectiveOdds(member.getUserId())).stream()
+            int playType = 0;
+            required = money(bettingService.parseRoomCommands(reqVO.getContent(), getEffectiveOdds(member.getUserId()),
+                            bet -> isPlayAllowed(playType, bet)).accepted().stream()
+                    .flatMap(command -> command.items().stream())
                     .map(LotteryBettingService.ParsedBet::amount).reduce(ZERO, BigDecimal::add));
         } catch (ServiceException ignored) {
             // The original rejection is still authoritative; this best-effort calculation only enriches the reply.
@@ -4480,14 +4494,14 @@ public class LotteryServiceImpl implements LotteryService {
                 item.getPlay(), item.getSelection(), item.getAmount(), item.getOdds())).toList();
         return new BetResult(message.getId(), order.getId(), member.getName(), order.getPeriod(), money(order.getAmount()),
                 money(member.getBalance()), parsed.size(), value(order.getPeriodSequence(), 0), parsed,
-                order.getStatus(), order.getDeliveryMode(), order.getMarketStatus(), true);
+                order.getStatus(), order.getDeliveryMode(), order.getMarketStatus(), true, message.getReply());
     }
 
     private Map<String, Object> betResultMap(BetResult result) {
         return map("duplicate", result.duplicate(), "messageId", result.messageId(), "orderId", result.orderId(),
                 "member", result.member(), "period", result.period(), "amount", result.amount(), "balance", result.balance(),
                 "itemCount", result.itemCount(), "periodSequence", result.periodSequence(), "status", result.status(),
-                "deliveryMode", result.deliveryMode(), "marketStatus", result.marketStatus(),
+                "deliveryMode", result.deliveryMode(), "marketStatus", result.marketStatus(), "reply", result.reply(),
                 "items", result.items().stream().limit(20).map(item -> map("play", item.play(),
                         "selection", item.selection(), "amount", item.amount(), "odds", item.odds())).toList());
     }
