@@ -73,7 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-@Import({AdminUserServiceImpl.class, AgentDomainService.class})
+@Import(AdminUserServiceImpl.class)
 public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Resource
@@ -146,7 +146,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         UserSaveReqVO agentReq = randomPojo(UserSaveReqVO.class, o -> {
             o.setId(null);
             o.setAccountType("AGENT");
-            o.setAgentDomainCode("456789");
             o.setParentAgentUserId(null);
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
             o.setDeptId(null);
@@ -155,7 +154,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         Long agentId = userService.createUser(agentReq);
         AdminUserDO agent = userMapper.selectById(agentId);
         assertEquals("AGENT", agent.getAccountType());
-        assertEquals("456789", agent.getAgentDomainCode());
         assertEquals(1L, agent.getParentAgentUserId());
         assertEquals(0L, agent.getGoldBalance());
         assertEquals(LocalDateTime.of(2099, 12, 31, 23, 59, 59), agent.getExpireTime());
@@ -166,7 +164,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         UserSaveReqVO ownerReq = randomPojo(UserSaveReqVO.class, o -> {
             o.setId(null);
             o.setAccountType("OWNER");
-            o.setAgentDomainCode(null);
             o.setParentAgentUserId(null);
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
             o.setDeptId(null);
@@ -204,7 +201,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         // 准备参数
         UserSaveReqVO reqVO = randomPojo(UserSaveReqVO.class, o -> {
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
-            o.setAgentDomainCode(null);
             o.setMobile(randomString());
             o.setPostIds(asSet(1L, 2L));
         }).setId(null); // 避免 id 被赋值
@@ -272,7 +268,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         UserSaveReqVO reqVO = randomPojo(UserSaveReqVO.class, o -> {
             o.setId(dbUser.getId());
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
-            o.setAgentDomainCode(null);
             o.setMobile(randomString());
             o.setPostIds(asSet(2L, 3L));
             o.setAccountType(dbUser.getAccountType());
@@ -1052,7 +1047,6 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         Consumer<AdminUserDO> consumer = (o) -> {
             o.setStatus(randomEle(CommonStatusEnum.values()).getStatus()); // 保证 status 的范围
             o.setSex(randomEle(SexEnum.values()).getSex()); // 保证 sex 的范围
-            o.setAgentDomainCode(null);
         };
         return randomPojo(AdminUserDO.class, ArrayUtils.append(consumer, consumers));
     }

@@ -21,7 +21,6 @@ services:
       - ./sql/mysql/patches/20261011-agent-statistics-menu.sql:/docker-entrypoint-initdb.d/04-agent-statistics-menu.sql:ro
       - ./sql/mysql/patches/20261011-agent-role-balance-repair.sql:/docker-entrypoint-initdb.d/05-agent-role-balance-repair.sql:ro
       - ./sql/mysql/patches/20261011-agent-user-actions.sql:/docker-entrypoint-initdb.d/06-agent-user-actions.sql:ro
-      - ./sql/mysql/patches/20261228-agent-domain-code.sql:/docker-entrypoint-initdb.d/07-agent-domain-code.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s

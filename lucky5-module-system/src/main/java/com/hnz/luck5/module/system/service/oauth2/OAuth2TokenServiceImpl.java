@@ -25,7 +25,6 @@ import com.hnz.luck5.module.system.dal.mysql.oauth2.OAuth2RefreshTokenMapper;
 import com.hnz.luck5.module.system.dal.redis.oauth2.OAuth2AccessTokenRedisDAO;
 import com.hnz.luck5.module.system.dal.redis.oauth2.OAuth2SingleSessionRedisDAO;
 import com.hnz.luck5.module.system.service.user.AdminUserService;
-import com.hnz.luck5.module.system.service.user.AgentDomainService;
 import com.hnz.luck5.module.system.util.user.AdminUserExpiration;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -67,14 +66,10 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
     @Lazy // 懒加载，避免循环依赖
     private AdminUserService adminUserService;
 
-    @Resource
-    private AgentDomainService agentDomainService;
-
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OAuth2AccessTokenDO createAccessToken(Long userId, Integer userType, String clientId, List<String> scopes) {
         OAuth2ClientDO clientDO = oauth2ClientService.validOAuthClientFromCache(clientId);
-        agentDomainService.requireAccountAccess(TenantContextHolder.getTenantId(), userId, userType);
         validateUserExpiration(TenantContextHolder.getTenantId(), userId, userType);
         if (requiresSingleSession(userId, userType)) {
             removeAccessToken(userId, userType);
@@ -104,8 +99,6 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
         if (ObjectUtil.notEqual(clientId, refreshTokenDO.getClientId())) {
             throw exception0(GlobalErrorCodeConstants.BAD_REQUEST.getCode(), "刷新令牌的客户端编号不正确");
         }
-        agentDomainService.requireAccountAccess(refreshTokenDO.getTenantId(), refreshTokenDO.getUserId(),
-                refreshTokenDO.getUserType());
         validateSingleSession(refreshTokenDO.getTenantId(), refreshTokenDO.getUserId(),
                 refreshTokenDO.getUserType(), refreshTokenDO.getRefreshToken(), refreshTokenDO.getExpiresTime());
 
@@ -163,8 +156,6 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
         if (DateUtils.isExpired(accessTokenDO.getExpiresTime())) {
             throw exception0(GlobalErrorCodeConstants.UNAUTHORIZED.getCode(), "访问令牌已过期");
         }
-        agentDomainService.requireAccountAccess(accessTokenDO.getTenantId(), accessTokenDO.getUserId(),
-                accessTokenDO.getUserType());
         validateSingleSession(accessTokenDO.getTenantId(), accessTokenDO.getUserId(), accessTokenDO.getUserType(),
                 accessTokenDO.getRefreshToken(), accessTokenDO.getExpiresTime());
         validateUserExpiration(accessTokenDO.getTenantId(), accessTokenDO.getUserId(), accessTokenDO.getUserType());
@@ -179,8 +170,6 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
         if (accessTokenDO == null) {
             return null;
         }
-        agentDomainService.requireAccountAccess(accessTokenDO.getTenantId(), accessTokenDO.getUserId(),
-                accessTokenDO.getUserType());
         oauth2AccessTokenMapper.deleteById(accessTokenDO.getId());
         oauth2AccessTokenRedisDAO.delete(accessToken);
         // 删除刷新令牌

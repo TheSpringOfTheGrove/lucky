@@ -238,7 +238,6 @@ CREATE TABLE IF NOT EXISTS "system_users" (
     "expire_time" timestamp not null default timestamp '2099-12-31 23:59:59',
     "account_type" varchar(16) default null,
     "parent_agent_user_id" bigint default null,
-    "agent_domain_code" varchar(6) default null unique,
     "gold_balance" bigint not null default 0,
     "creator" varchar(64) default '',
     "create_time" timestamp not null default current_timestamp,

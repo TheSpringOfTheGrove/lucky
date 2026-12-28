@@ -16,15 +16,6 @@ export const resolveLoginTenant = async (
   }
 
   const tenantName = tenantSelectionEnabled ? selectedTenantName?.trim() : ''
-  const hostname = window.location.hostname
-  if (!tenantName && /^[0-9]{6}\.80908\.cn$/.test(hostname) && hostname !== '453400.80908.cn') {
-    const tenant = await LoginApi.getTenantByWebsite(hostname)
-    if (!tenant?.id) {
-      throw new Error('当前代理网址未启用')
-    }
-    authUtil.setTenantId(tenant.id)
-    return tenant.id
-  }
   if (!tenantName) {
     authUtil.setTenantId(SYSTEM_TENANT_ID)
     return SYSTEM_TENANT_ID

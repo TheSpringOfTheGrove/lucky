@@ -13,7 +13,6 @@ import com.hnz.luck5.module.system.controller.admin.tenant.vo.tenant.TenantRespV
 import com.hnz.luck5.module.system.controller.admin.tenant.vo.tenant.TenantSaveReqVO;
 import com.hnz.luck5.module.system.dal.dataobject.tenant.TenantDO;
 import com.hnz.luck5.module.system.service.tenant.TenantService;
-import com.hnz.luck5.module.system.service.user.AgentDomainService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,9 +41,6 @@ public class TenantController {
     @Resource
     private TenantService tenantService;
 
-    @Resource
-    private AgentDomainService agentDomainService;
-
     @GetMapping("/get-id-by-name")
     @PermitAll
     @TenantIgnore
@@ -72,9 +68,7 @@ public class TenantController {
     @Parameter(name = "website", description = "域名", required = true, example = "www.iocoder.cn")
     public CommonResult<TenantRespVO> getTenantByWebsite(
             @RequestParam("website") @Pattern(regexp = "^[a-zA-Z0-9.-]+(:\\d{1,5})?$", message = "网站域名格式不正确") String website) {
-        Long agentTenantId = agentDomainService.activeTenantId(website);
-        TenantDO tenant = agentTenantId == null ? tenantService.getTenantByWebsite(website)
-                : tenantService.getTenant(agentTenantId);
+        TenantDO tenant = tenantService.getTenantByWebsite(website);
         if (tenant == null || CommonStatusEnum.isDisable(tenant.getStatus())) {
             return success(null);
         }

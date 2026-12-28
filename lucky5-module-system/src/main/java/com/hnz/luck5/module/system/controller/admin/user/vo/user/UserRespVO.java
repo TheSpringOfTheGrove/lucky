@@ -72,9 +72,6 @@ public class UserRespVO{
     @Schema(description = "Lucky5 账号类型：ADMIN、AGENT、OWNER")
     private String accountType;
 
-    @Schema(description = "代理登录域名编号", example = "456789")
-    private String agentDomainCode;
-
     @Schema(description = "所属代理用户编号")
     private Long parentAgentUserId;
 
