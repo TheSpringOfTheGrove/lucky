@@ -14,6 +14,20 @@ class LotteryRobotReplyTemplateTest {
     private final LotteryRobotReplyTemplate template = new LotteryRobotReplyTemplate();
 
     @Test
+    void confirmedBetRestoresRejectedCommandsOnlyForTheSender() {
+        var rejected = new LotteryBettingService.RejectedCommand("格式错误各1",
+                new com.hnz.luck5.framework.common.exception.ServiceException(0, "指令错误"));
+        String pending = template.pendingBetRejections(List.of(rejected));
+        String receipt = template.betReceipt("玩家", "20261228258", "1234各1", 1, 1,
+                BigDecimal.ONE, new BigDecimal("99"));
+        String confirmed = template.preserveBetRejections(receipt, pending);
+        assertThat(confirmed).contains("[格式错误各1]\n交房源样式错误\n1234各1", "点击退码")
+                .doesNotContain("提交中");
+        assertThat(template.publicBetReceipt("玩家", confirmed)).doesNotContain("格式错误", "交房源样式错误")
+                .contains("1234各1", "点击退码");
+    }
+
+    @Test
     void shouldShowOnlyTheRequestedMembersTransferHistory() {
         AmountRecordDO approved = new AmountRecordDO();
         approved.setCreateTime(LocalDateTime.of(2026, 11, 8, 10, 30));
