@@ -740,7 +740,7 @@ public class LotteryMarketOrderStateService {
                 money(order.getAmount()), member == null ? ZERO : money(member.getBalance()));
         messageMapper.update(null, new LambdaUpdateWrapper<MessageDO>().eq(MessageDO::getUserId, userId)
                 .eq(MessageDO::getOrderId, orderId).set(MessageDO::getStatus, "已受理")
-                .set(MessageDO::getReply, reply).set(MessageDO::getProcessedAt, LocalDateTime.now())
+                .set(MessageDO::getReply, preserveBetRejections(userId, orderId, reply)).set(MessageDO::getProcessedAt, LocalDateTime.now())
                 .set(MessageDO::getError, ""));
     }
 
@@ -766,8 +766,15 @@ public class LotteryMarketOrderStateService {
         messageMapper.update(null, new LambdaUpdateWrapper<MessageDO>().eq(MessageDO::getUserId, userId)
                 .eq(MessageDO::getOrderId, orderId)
                 .set(MessageDO::getStatus, detailsConfirmed ? "已下单" : "明细确认中")
-                .set(MessageDO::getReply, reply).set(MessageDO::getProcessedAt, LocalDateTime.now())
+                .set(MessageDO::getReply, preserveBetRejections(userId, orderId, reply)).set(MessageDO::getProcessedAt, LocalDateTime.now())
                 .set(MessageDO::getError, ""));
+    }
+
+    private String preserveBetRejections(Long userId, String orderId, String receipt) {
+        MessageDO existing = messageMapper.selectOne(
+                new LambdaQueryWrapper<MessageDO>().eq(MessageDO::getUserId, userId)
+                        .eq(MessageDO::getOrderId, orderId).eq(MessageDO::getCommandType, "BET").last("LIMIT 1"));
+        return existing == null ? receipt : robotReplyTemplate.preserveBetRejections(receipt, existing.getReply());
     }
 
     private int value(Integer value, int fallback) {
