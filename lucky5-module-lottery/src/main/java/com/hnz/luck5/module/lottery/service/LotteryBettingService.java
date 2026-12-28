@@ -2320,6 +2320,11 @@ public class LotteryBettingService {
             normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
                     + implicitLeadingPairedFour.group(2);
         }
+        if (normalized.contains("取兄弟") && Pattern.compile(
+                        "^四(?:字)?定(?:位)?(?:取|除)?[头千百十尾个]{2,4}合[0-9]+")
+                .matcher(normalized).find()) {
+            normalized = normalized.replace("取兄弟", "取两兄弟");
+        }
         return normalized;
     }
 
