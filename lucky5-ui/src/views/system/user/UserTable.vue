@@ -20,6 +20,20 @@
     <el-table-column v-if="showRole" label="角色" align="center" min-width="120">
       <template #default="scope">{{ scope.row.roleNames?.join('、') || '-' }}</template>
     </el-table-column>
+    <el-table-column v-if="showOwnerCount" label="代理登录域名" align="center" min-width="180">
+      <template #default="{ row }">
+        <el-link
+          v-if="row.agentDomainCode"
+          type="primary"
+          :href="`https://${row.agentDomainCode}.80908.cn`"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ row.agentDomainCode }}.80908.cn
+        </el-link>
+        <span v-else>-</span>
+      </template>
+    </el-table-column>
     <el-table-column label="金额" align="left" min-width="90">
       <template #default="scope">
         {{ scope.row.accountType === 'ADMIN' ? '无限' : (scope.row.goldBalance ?? 0) }}

@@ -4,10 +4,12 @@ Run the existing `/opt/lucky5` Compose stack; do not replace `.env`, credentials
 
 1. Test/build locally, commit and push the source.
 2. Tag the verified images `lucky5-server:release-<commit>` and `lucky5-ui:release-<commit>`.
-3. Send an archive containing `images.tar`, the two deployment scripts, the four `20260928-*.sql` patches, the four `20261011-agent-*.sql` patches, both `20261022-*.sql` patches, both `20261223-*-query-*.sql` performance patches and `SHA256SUMS` to `/tmp/lucky5-release-<commit>`; verify the archive checksum before extracting it.
+3. Send an archive containing `images.tar`, the two deployment scripts, the four `20260928-*.sql` patches, the four `20261011-agent-*.sql` patches, both `20261022-*.sql` patches, both `20261223-*-query-*.sql` performance patches, `20261228-agent-domain-code.sql` and `SHA256SUMS` to `/tmp/lucky5-release-<commit>`; verify the archive checksum before extracting it.
 4. Run `sh deploy-images.sh <commit> /tmp/lucky5-release-<commit>`.
 
 The script saves the images actually running and backs up the database privately under `/opt/lucky5/backups` before applying idempotent patches. The `20261011` patch deliberately replaces each legacy boss account's expiry with its first cutover time plus 30 days; rehearse and schedule that migration before production rollout. The script checks running image IDs and service readiness and rolls back the applications on failure. It never restores a database automatically or removes Docker volumes.
+
+On qinqi, apply the agent domain patch and deploy the server before reloading the Caddy agent routes. Caddy's certificate permission endpoint is reached directly over the Compose network. Only active agent accounts with an assigned number qualify for a certificate. Preserve the live Caddy installation's existing host routes when adding this site.
 
 ## Optional, destructive runtime-history maintenance
 

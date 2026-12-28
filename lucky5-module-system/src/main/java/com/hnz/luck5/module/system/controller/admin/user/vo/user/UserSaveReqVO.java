@@ -72,6 +72,11 @@ public class UserSaveReqVO {
     @Schema(description = "Lucky5 账号类型：ADMIN、AGENT 或 OWNER；不传默认为老板")
     private String accountType;
 
+    @Schema(description = "代理登录域名编号", example = "456789")
+    @Pattern(regexp = "[0-9]{6}", message = "代理域名编号必须是六位数字")
+    @DiffLogField(name = "代理域名编号")
+    private String agentDomainCode;
+
     @Schema(description = "创建老板时的归属用户编号；仅超级管理员可指定同租户代理或自己")
     private Long parentAgentUserId;
 

@@ -16,6 +16,7 @@ export interface UserVO {
   status: number
   expireTime: number
   accountType?: 'ADMIN' | 'AGENT' | 'OWNER'
+  agentDomainCode?: string
   parentAgentUserId?: number
   goldBalance?: number | null
   ownerCount?: number

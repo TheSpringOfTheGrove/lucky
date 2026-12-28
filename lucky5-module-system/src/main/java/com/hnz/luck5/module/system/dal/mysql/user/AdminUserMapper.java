@@ -9,6 +9,7 @@ import com.hnz.luck5.module.system.dal.dataobject.user.UserOwnerCountDO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.List;
@@ -32,6 +33,18 @@ public interface AdminUserMapper extends BaseMapperX<AdminUserDO> {
     default AdminUserDO selectByMobile(String mobile) {
         return selectOne(AdminUserDO::getMobile, mobile);
     }
+
+    @Select("SELECT id FROM system_users WHERE agent_domain_code = #{code}")
+    Long selectAgentDomainOwnerId(@Param("code") String code);
+
+    @Select("SELECT id, tenant_id, expire_time FROM system_users WHERE agent_domain_code = #{code} "
+            + "AND account_type = 'AGENT' AND deleted = FALSE AND status = 0 "
+            + "AND EXISTS (" + MANAGEMENT_ROLE_EXISTS + " AND r.code = 'lottery_agent')")
+    AdminUserDO selectActiveAgentByDomainCode(@Param("code") String code);
+
+    @Update("UPDATE system_users SET agent_domain_code = #{code} WHERE id = #{userId} "
+            + "AND agent_domain_code IS NULL AND account_type = 'AGENT' AND deleted = FALSE")
+    int assignAgentDomainCode(@Param("userId") Long userId, @Param("code") String code);
 
     default PageResult<AdminUserDO> selectPage(UserPageReqVO reqVO, Collection<Long> deptIds, Collection<Long> userIds,
                                                Long parentAgentUserId) {

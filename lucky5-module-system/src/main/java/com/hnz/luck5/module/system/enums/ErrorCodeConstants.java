@@ -57,6 +57,9 @@ public interface ErrorCodeConstants {
     ErrorCode USER_SUPER_ADMIN_ASSIGN_FORBIDDEN = new ErrorCode(1_002_003_019, "不允许新增超级管理员账号或为其他用户分配超级管理员角色");
     ErrorCode USER_AGENT_OWNER_ROLE_FIXED = new ErrorCode(1_002_003_020, "代理名下的账号只能使用老板角色");
     ErrorCode USER_DELETE_HAS_DIRECT_OWNERS = new ErrorCode(1_002_003_021, "代理名下仍有老板账号，不能删除");
+    ErrorCode USER_AGENT_DOMAIN_INVALID = new ErrorCode(1_002_003_022, "请输入可用的六位代理域名编号");
+    ErrorCode USER_AGENT_DOMAIN_TAKEN = new ErrorCode(1_002_003_023, "代理域名编号已被使用");
+    ErrorCode USER_AGENT_DOMAIN_ACCESS_DENIED = new ErrorCode(1_002_003_024, "当前账号不能从此代理网址登录");
 
     // ========== 部门模块 1-002-004-000 ==========
     ErrorCode DEPT_NAME_DUPLICATE = new ErrorCode(1_002_004_000, "已经存在该名字的部门");

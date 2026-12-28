@@ -17,6 +17,7 @@ import com.hnz.luck5.module.system.dal.mysql.oauth2.OAuth2RefreshTokenMapper;
 import com.hnz.luck5.module.system.dal.redis.oauth2.OAuth2AccessTokenRedisDAO;
 import com.hnz.luck5.module.system.dal.redis.oauth2.OAuth2SingleSessionRedisDAO;
 import com.hnz.luck5.module.system.service.user.AdminUserService;
+import com.hnz.luck5.module.system.service.user.AgentDomainService;
 import jakarta.annotation.Resource;
 import org.assertj.core.util.Lists;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,8 @@ import static com.hnz.luck5.module.system.enums.ErrorCodeConstants.AUTH_LOGIN_US
  *
  * @author 芋道源码
  */
-@Import({OAuth2TokenServiceImpl.class, OAuth2AccessTokenRedisDAO.class, OAuth2SingleSessionRedisDAO.class})
+@Import({OAuth2TokenServiceImpl.class, OAuth2AccessTokenRedisDAO.class, OAuth2SingleSessionRedisDAO.class,
+        AgentDomainService.class})
 public class OAuth2TokenServiceImplTest extends BaseDbAndRedisUnitTest {
 
     @Resource

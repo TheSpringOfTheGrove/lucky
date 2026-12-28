@@ -102,6 +102,9 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Resource
     private AdminUserProducer adminUserProducer;
 
+    @Resource
+    private AgentDomainService agentDomainService;
+
     @Autowired(required = false)
     private List<BusinessDeletionGuard> businessDeletionGuards = List.of();
 
@@ -156,6 +159,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             user.setAccountType(null);
             user.setParentAgentUserId(null);
             user.setGoldBalance(0L);
+        }
+        if (createReqVO.getAgentDomainCode() != null) {
+            validateAgentDomainAssignment(createReqVO.getAgentDomainCode(), user.getAccountType(), null);
         }
         userMapper.insert(user);
         // 2.2 插入关联岗位
@@ -223,6 +229,17 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
         updateObj.setAccountType(null);
         updateObj.setParentAgentUserId(null);
+        if (updateReqVO.getAgentDomainCode() != null
+                && !Objects.equals(oldUser.getAgentDomainCode(), updateReqVO.getAgentDomainCode())) {
+            if (oldUser.getAgentDomainCode() != null) {
+                throw exception(USER_AGENT_DOMAIN_INVALID);
+            }
+            validateAgentDomainAssignment(updateReqVO.getAgentDomainCode(), oldUser.getAccountType(), oldUser.getId());
+            if (userMapper.assignAgentDomainCode(oldUser.getId(), updateReqVO.getAgentDomainCode()) != 1) {
+                throw exception(USER_AGENT_DOMAIN_INVALID);
+            }
+        }
+        updateObj.setAgentDomainCode(null);
         userMapper.updateById(updateObj);
         // 2.2 更新岗位
         updateUserPost(updateReqVO, updateObj);
@@ -232,6 +249,16 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 3. 记录操作日志上下文
         LogRecordContext.putVariable(DiffParseFunction.OLD_OBJECT, BeanUtils.toBean(oldUser, UserSaveReqVO.class));
         LogRecordContext.putVariable("user", oldUser);
+    }
+
+    private void validateAgentDomainAssignment(String code, String accountType, Long userId) {
+        LoginUser operator = SecurityFrameworkUtils.getLoginUser();
+        if (!"AGENT".equals(accountType) || operator == null
+                || !Objects.equals(operator.getTenantId(), TenantContextHolder.getTenantId())
+                || !permissionService.hasAnyRoles(operator.getId(), "super_admin")) {
+            throw exception(USER_GOLD_ACCESS_DENIED);
+        }
+        agentDomainService.validateBinding(code, userId);
     }
 
     private void updateUserPost(UserSaveReqVO reqVO, AdminUserDO updateObj) {

@@ -1,5 +1,13 @@
+{
+    on_demand_tls {
+        ask http://server:48080/admin-api/system/agent-domain/certificate
+    }
+}
+
 453400.80908.cn, lucky5.930i.xyz {
     encode zstd gzip
+    @certificate_check path /admin-api/system/agent-domain/certificate
+    respond @certificate_check 404
     reverse_proxy frontend:80
 
     header {
@@ -8,6 +16,35 @@
         X-Frame-Options "SAMEORIGIN"
         Referrer-Policy "strict-origin-when-cross-origin"
         -Server
+    }
+}
+
+# Caddy asks the server about each exact agent hostname before requesting its certificate.
+https:// {
+    tls {
+        on_demand
+    }
+    @agent {
+        expression `{http.request.host}.matches('^[0-9]{6}[.]80908[.]cn$')`
+        not host 453400.80908.cn
+    }
+    handle @agent {
+        @blocked path /admin-api/system/agent-domain/certificate /admin-api/system/auth/register /app-api/* /g/* /p/* /r/* /room /k/* /pwa-launch*
+        respond @blocked 404
+        encode zstd gzip
+        reverse_proxy frontend:80 {
+            header_up -X-Lucky-Public-Host
+        }
+        header {
+            Strict-Transport-Security "max-age=31536000"
+            X-Content-Type-Options "nosniff"
+            X-Frame-Options "SAMEORIGIN"
+            Referrer-Policy "strict-origin-when-cross-origin"
+            -Server
+        }
+    }
+    handle {
+        respond 404
     }
 }
 

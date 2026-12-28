@@ -64,6 +64,21 @@
             </el-select>
           </el-form-item>
           <el-form-item
+            v-if="isAdminAccount && formData.accountType === 'AGENT'"
+            label="域名编号"
+            prop="agentDomainCode"
+          >
+            <el-input
+              v-model.trim="formData.agentDomainCode"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="六位数字"
+              :disabled="agentDomainBound"
+            >
+              <template #append>.80908.cn</template>
+            </el-input>
+          </el-form-item>
+          <el-form-item
             label="到期时间"
             prop="expireTime"
             v-if="formType === 'update' && !['OWNER', 'AGENT'].includes(formData.accountType || '')"
@@ -113,6 +128,7 @@ const dialogTitle = ref('') // 弹窗的标题
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
 const formType = ref('') // 表单的类型：create - 新增；update - 修改
 const forcedOwner = ref(false)
+const agentDomainBound = ref(false)
 const formData = ref({
   nickname: '',
   deptId: '',
@@ -127,6 +143,7 @@ const formData = ref({
   status: CommonStatusEnum.ENABLE,
   expireTime: new Date('2099-12-31T23:59:59+08:00').getTime(),
   accountType: 'OWNER',
+  agentDomainCode: undefined as string | undefined,
   parentAgentUserId: undefined as number | undefined
 })
 const formRules = reactive<FormRules>({
@@ -134,6 +151,7 @@ const formRules = reactive<FormRules>({
   nickname: [{ required: true, message: '用户昵称不能为空', trigger: 'blur' }],
   password: [{ required: true, message: '用户密码不能为空', trigger: 'blur' }],
   accountType: [{ required: true, message: '请选择角色', trigger: 'change' }],
+  agentDomainCode: [{ pattern: /^[0-9]{6}$/, message: '请输入六位数字', trigger: 'blur' }],
   email: [
     {
       type: 'email',
@@ -173,6 +191,7 @@ const open = async (
     formLoading.value = true
     try {
       formData.value = await UserApi.getUser(id)
+      agentDomainBound.value = Boolean(formData.value.agentDomainCode)
     } finally {
       formLoading.value = false
     }
@@ -190,7 +209,12 @@ const submitForm = async () => {
   // 提交请求
   formLoading.value = true
   try {
-    const data = formData.value as unknown as UserApi.UserVO
+    const data = {
+      ...formData.value,
+      agentDomainCode: isAdminAccount.value && formData.value.accountType === 'AGENT'
+        ? formData.value.agentDomainCode || undefined
+        : undefined
+    } as unknown as UserApi.UserVO
     if (formType.value === 'create') {
       await UserApi.createUser(data)
       message.success(t('common.createSuccess'))
@@ -209,6 +233,7 @@ const submitForm = async () => {
 /** 重置表单 */
 const resetForm = () => {
   forcedOwner.value = false
+  agentDomainBound.value = false
   formData.value = {
     nickname: '',
     deptId: '',
@@ -223,6 +248,7 @@ const resetForm = () => {
     status: CommonStatusEnum.ENABLE,
     expireTime: new Date('2099-12-31T23:59:59+08:00').getTime(),
     accountType: 'OWNER',
+    agentDomainCode: undefined,
     parentAgentUserId: undefined
   }
   formRef.value?.resetFields()
