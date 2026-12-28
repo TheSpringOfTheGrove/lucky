@@ -303,10 +303,20 @@ const rotateLink = async () => {
 const copy = async (value: string) => {
   try {
     await navigator.clipboard.writeText(value)
-    window.alert('复制成功')
   } catch {
     ElMessage.error('复制失败')
+    return
   }
+
+  void ElMessageBox.alert('复制成功', '', {
+    confirmButtonText: '关闭',
+    confirmButtonClass: 'is-text',
+    showClose: false,
+    closeOnClickModal: false,
+    customClass: 'member-link-copy-success'
+  }).catch(() => {
+    // Dismissing the notice does not affect the completed copy.
+  })
 }
 
 const refreshMemberDetails = async () => {
@@ -1099,6 +1109,38 @@ onBeforeUnmount(stopMemberRefresh)
   color: #f00;
   font-size: 14px;
   line-height: 20px;
+}
+
+:global(.member-link-copy-success.el-message-box) {
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  padding: 14px 20px 10px;
+  border-radius: 12px;
+}
+
+:global(.member-link-copy-success .el-message-box__header) {
+  display: none;
+}
+
+:global(.member-link-copy-success .el-message-box__content) {
+  padding: 0;
+}
+
+:global(.member-link-copy-success .el-message-box__message) {
+  color: var(--el-text-color-primary);
+  font-size: 16px;
+  line-height: 24px;
+  text-align: left;
+}
+
+:global(.member-link-copy-success .el-message-box__btns) {
+  justify-content: flex-end;
+  padding: 8px 0 0;
+}
+
+:global(.member-link-copy-success .el-message-box__btns .is-text) {
+  padding-inline: 0;
+  font-size: 16px;
 }
 
 .member-link-dialog__member {
