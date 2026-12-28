@@ -1,8 +1,5 @@
-/** Display a decimal zero without rounding existing quotas. */
-export const quotaInputValue = (value: unknown) => {
-  const amount = Number(value) || 0
-  return amount === 0 ? '0.0' : String(amount)
-}
+/** Normalize the displayed quota without rounding. */
+export const quotaInputValue = (value: unknown) => String(Number(value) || 0)
 
 /** Keep the existing numeric API payload separate from input display text. */
 export const chimaConfigPayload = (form: Record<string, unknown>) =>

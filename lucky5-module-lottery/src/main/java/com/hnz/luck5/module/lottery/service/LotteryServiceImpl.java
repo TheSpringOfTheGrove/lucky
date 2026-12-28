@@ -2003,7 +2003,7 @@ public class LotteryServiceImpl implements LotteryService {
         order.setPeriod(reqVO.getPeriod().trim());
         List<BetItemDO> expandedMarketItems = realMarketOrder ? materializedBetItems(order, parsed) : List.of();
         LotteryMarketRoutingService.CompactPlan marketPlan = realMarketOrder
-                ? marketRoutingService.planCompact(member.getUserId(), order.getPeriod(), member, expandedMarketItems)
+                ? marketRoutingService.planCompact(member.getUserId(), member, expandedMarketItems)
                 : null;
         // Reject before allocating a sequence, debiting the member or creating an order when the amount that must
         // reach the real market exceeds its current balance.  The balance reader shares the same reusable owner
@@ -3996,7 +3996,7 @@ public class LotteryServiceImpl implements LotteryService {
 
     private boolean isSafeBetRejection(ServiceException ex) {
         return Set.of(BET_CONTENT_INVALID.getCode(), BET_LIMIT_INVALID.getCode(), PLAY_TYPE_DISABLED.getCode(),
-                BET_DUPLICATE_TOO_SOON.getCode(),
+                BET_DUPLICATE_TOO_SOON.getCode(), BET_AMOUNT_ABOVE_MAX.getCode(),
                 PRIVATE_BET_DISABLED.getCode(), INTEGRATION_NOT_READY.getCode(), MARKET_ORDER_UNAVAILABLE.getCode(),
                 MARKET_CONFIG_REQUIRED.getCode(), MARKET_PLAY_UNSUPPORTED.getCode(), MARKET_WRITE_DISABLED.getCode(),
                 MARKET_ACCOUNT_NOT_READY.getCode()).contains(ex.getCode());
@@ -4005,6 +4005,7 @@ public class LotteryServiceImpl implements LotteryService {
     private String playerFacingBetRejection(ServiceException ex) {
         if (BET_CONTENT_INVALID.getCode().equals(ex.getCode())) return "指令错误";
         if (BET_DUPLICATE_TOO_SOON.getCode().equals(ex.getCode())) return "相同号码间隔10秒再发";
+        if (BET_AMOUNT_ABOVE_MAX.getCode().equals(ex.getCode())) return BET_AMOUNT_ABOVE_MAX.getMsg();
         if (BET_LIMIT_INVALID.getCode().equals(ex.getCode())) return "下注金额不符合玩法限额";
         if (PLAY_TYPE_DISABLED.getCode().equals(ex.getCode())) return "当前玩法未开启";
         if (PRIVATE_BET_DISABLED.getCode().equals(ex.getCode())) return "当前会员未开启私聊下注";

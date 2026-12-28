@@ -161,6 +161,8 @@ class LotteryRobotReplyTemplateTest {
                 .doesNotContain("盘口", "外盘");
         assertThat(template.betRejected("财神爷", "大大小小小小各1", "指令错误"))
                 .isEqualTo("@财神爷\n[大大小小小小各1]\n交房源样式错误");
+        assertThat(template.betRejected("好心情", "1上奖各100000", "超过限额"))
+                .isEqualTo("@好心情\n[1上奖各100000]\n超过限额");
     }
 
     @Test

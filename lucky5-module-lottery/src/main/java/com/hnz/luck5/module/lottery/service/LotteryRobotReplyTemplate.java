@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_AMOUNT_ABOVE_MAX;
+
 /**
  * Centralized text templates for member-facing robot replies.
  *
@@ -250,10 +252,17 @@ public class LotteryRobotReplyTemplate {
 
     public String betRejected(String memberName, String content, String reason) {
         if ("指令错误".equals(reason)) {
-            String original = content == null ? "" : content.strip();
-            return "@" + memberName + "\n[" + original + "]\n交房源样式错误";
+            return rejectedCommand(memberName, content, "交房源样式错误");
+        }
+        if (BET_AMOUNT_ABOVE_MAX.getMsg().equals(reason)) {
+            return rejectedCommand(memberName, content, reason);
         }
         return "@" + memberName + "\n下注失败\n" + reason;
+    }
+
+    private String rejectedCommand(String memberName, String content, String reason) {
+        String original = content == null ? "" : content.strip();
+        return "@" + memberName + "\n[" + original + "]\n" + reason;
     }
 
     public String betReceipt(String memberName, String period, String content, int sequence, int itemCount,

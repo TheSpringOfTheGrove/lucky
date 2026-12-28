@@ -1,5 +1,6 @@
 package com.hnz.luck5.module.lottery.service;
 
+import com.hnz.luck5.framework.common.exception.ServiceException;
 import com.hnz.luck5.module.lottery.dal.dataobject.OddDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,9 +9,11 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_AMOUNT_ABOVE_MAX;
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_LIMIT_INVALID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class LotteryBettingServiceTest {
 
@@ -1521,6 +1524,22 @@ class LotteryBettingServiceTest {
 
         assertThat(service.parse("五位二定千1五2各1", legacyOdds).get(0).odds())
                 .isEqualByComparingTo("96");
+    }
+
+    @Test
+    void distinguishesAmountsAboveTheConfiguredMaximumFromOtherLimitErrors() {
+        OddDO limited = odd("regex2d", "二定位", "96");
+        limited.setMinLimit(new BigDecimal("2"));
+        limited.setMaxLimit(new BigDecimal("50"));
+        List<OddDO> limitedOdds = List.of(limited);
+
+        assertThatThrownBy(() -> service.parse("1上奖各100000", limitedOdds))
+                .isInstanceOfSatisfying(ServiceException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(BET_AMOUNT_ABOVE_MAX.getCode()));
+        assertThatThrownBy(() -> service.parse("1上奖各1", limitedOdds))
+                .isInstanceOfSatisfying(ServiceException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(BET_LIMIT_INVALID.getCode()));
+        assertThat(service.parse("1上奖各50", limitedOdds)).hasSize(40);
     }
 
     @Test

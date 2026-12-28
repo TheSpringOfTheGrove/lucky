@@ -5,13 +5,13 @@ import { chimaConfigPayload, quotaInputValue } from '@/views/lottery/utils/chima
 
 const store = useLucky5Store()
 const form = reactive({
-  siZiXian: '0.0',
-  sanZiXian: '0.0',
-  erZiXian: '0.0',
-  siDingWei: '0.0',
-  sanDingWei: '0.0',
-  erDingWei: '0.0',
-  yiDingWei: '0.0',
+  siZiXian: '0',
+  sanZiXian: '0',
+  erZiXian: '0',
+  siDingWei: '0',
+  sanDingWei: '0',
+  erDingWei: '0',
+  yiDingWei: '0',
   yinKuiMax: 0,
   yinKuiMin: 0
 })
@@ -19,7 +19,6 @@ const form = reactive({
 watch(
   () => store.chimaConfig,
   (value) => {
-    // Only the seven play quotas use a decimal zero; profit/loss limits stay numeric.
     Object.assign(
       form,
       Object.fromEntries(
@@ -40,13 +39,6 @@ watch(
       <template #header>
         <strong>吃码额度设定</strong>
       </template>
-      <el-alert
-        title="额度为 0 时表示无限吃，不限制本地吃码金额"
-        type="info"
-        :closable="false"
-        show-icon
-        class="chima-config-alert mb-16px"
-      />
       <el-form :model="form" class="lucky-original-form chima-config-form" label-width="150px">
         <el-form-item label="四字现"
           ><el-input v-model="form.siZiXian" type="number" step="any" class="chima-quota-input"
@@ -111,11 +103,5 @@ watch(
 
 .chima-config-form__action :deep(.el-form-item__content) {
   justify-content: flex-end;
-}
-
-@media (max-width: 767px) {
-  .chima-config-alert {
-    display: none;
-  }
 }
 </style>

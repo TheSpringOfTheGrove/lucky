@@ -19,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static com.hnz.luck5.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_AMOUNT_ABOVE_MAX;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_CONTENT_INVALID;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_LIMIT_INVALID;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.PLAY_TYPE_DISABLED;
@@ -2242,9 +2243,11 @@ public class LotteryBettingService {
             if (odd == null || !"启用".equals(odd.getStatus()) || odd.getRate() == null || odd.getRate().signum() <= 0) {
                 throw exception(PLAY_TYPE_DISABLED);
             }
-            if (odd.getMinLimit() != null && amount.compareTo(odd.getMinLimit()) < 0
-                    || odd.getMaxLimit() != null && amount.compareTo(odd.getMaxLimit()) > 0) {
+            if (odd.getMinLimit() != null && amount.compareTo(odd.getMinLimit()) < 0) {
                 throw exception(BET_LIMIT_INVALID);
+            }
+            if (odd.getMaxLimit() != null && amount.compareTo(odd.getMaxLimit()) > 0) {
+                throw exception(BET_AMOUNT_ABOVE_MAX);
             }
             return odd.getRate();
         }

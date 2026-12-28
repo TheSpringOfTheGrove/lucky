@@ -4,7 +4,6 @@ import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.BetItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MarketRouteItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
-import com.hnz.luck5.module.lottery.dal.mysql.ChimaConfigMapper;
 import com.hnz.luck5.module.lottery.dal.mysql.MarketRouteItemMapper;
 import cn.hutool.json.JSONUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +24,6 @@ import static org.mockito.Mockito.*;
 
 class LotteryMarketRoutingServiceTest {
 
-    private final ChimaConfigMapper chimaConfigMapper = mock(ChimaConfigMapper.class);
     private final MarketRouteItemMapper routeItemMapper = mock(MarketRouteItemMapper.class);
     private final LotteryBatchInsertService batchInsertService = mock(LotteryBatchInsertService.class);
     private final LotteryMarketRoutingService service = new LotteryMarketRoutingService();
@@ -33,12 +31,9 @@ class LotteryMarketRoutingServiceTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
-        ReflectionTestUtils.setField(service, "chimaConfigMapper", chimaConfigMapper);
         ReflectionTestUtils.setField(service, "routeItemMapper", routeItemMapper);
         ReflectionTestUtils.setField(service, "routingPolicy", new LotteryMarketRoutingPolicy());
         ReflectionTestUtils.setField(service, "batchInsertService", batchInsertService);
-        when(chimaConfigMapper.selectOne(any())).thenReturn(null);
-        when(routeItemMapper.selectList(any())).thenReturn(List.of());
     }
 
     @AfterEach
@@ -56,9 +51,9 @@ class LotteryMarketRoutingServiceTest {
         item.setAmount(new BigDecimal("9.00"));
         item.setOdds(new BigDecimal("96"));
 
-        assertThat(service.previewMarketAmount(142L, "20260811266", member, List.of(item)))
+        assertThat(service.previewMarketAmount(member, List.of(item)))
                 .isEqualByComparingTo("9.00");
-        verify(routeItemMapper, never()).insert(any(MarketRouteItemDO.class));
+        verifyNoInteractions(routeItemMapper, batchInsertService);
     }
 
     @Test
@@ -69,23 +64,26 @@ class LotteryMarketRoutingServiceTest {
         item.setAmount(new BigDecimal("15.00"));
         item.setOdds(new BigDecimal("96"));
 
-        assertThat(service.planCompact(229L, "20261022250", member, List.of(item)).allocations()).hasSize(1);
+        assertThat(service.planCompact(229L, member, List.of(item)).allocations()).hasSize(1);
         verifyNoInteractions(batchInsertService);
     }
 
     @Test
-    void persistsTheValidatedCompactPlanWithoutReplanningAfterFinancialWrites() {
+    void persistsEatOrdersInFullWithoutReadingExistingRoutesForThePeriod() {
         MemberDO member = new MemberDO();
-        member.setEatEnabled(false);
+        member.setEatEnabled(true);
         BetItemDO item = item("二定位", "12XX");
-        item.setAmount(new BigDecimal("9.00"));
+        item.setAmount(new BigDecimal("1500.25"));
         item.setOdds(new BigDecimal("96"));
 
-        LotteryMarketRoutingService.CompactPlan plan = service.planCompact(142L, "20260811266",
-                member, List.of(item));
-        service.persistCompact("order-1", "20260811266", plan);
+        LotteryMarketRoutingService.CompactPlan plan = service.planCompact(142L, member, List.of(item));
+        LotteryMarketRoutingService.RoutingResult result = service.persistCompact("order-1", "20260811266", plan);
 
-        verify(routeItemMapper, times(1)).selectList(any());
+        assertThat(result.localAmount()).isEqualByComparingTo("1500.25");
+        assertThat(result.marketAmount()).isZero();
+        assertThat(result.deliveryMode()).isEqualTo("LOCAL_EAT");
+        assertThat(result.marketStatus()).isEqualTo("NOT_REQUIRED");
+        verifyNoInteractions(routeItemMapper);
         verify(batchInsertService).insertMarketRoutes(eq(1L), any());
     }
 
