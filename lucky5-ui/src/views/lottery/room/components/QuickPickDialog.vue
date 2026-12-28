@@ -174,6 +174,7 @@ const reset = () => {
   selectedGroup.value = 0
   amount.value = null
   sourceMode.value = 'form'
+  textSource.value = ''
   textBackfilled.value = false
   clearResult()
 }
@@ -199,14 +200,7 @@ const switchPlay = async (play: string) => {
     }
   }
   activePlay.value = play
-  if (currentGroup.value) {
-    form.value = createQuickPickForm(definition.value)
-    currentGroup.value.definition = definition.value
-    currentGroup.value.form = form.value
-    clearResult()
-  } else {
-    reset()
-  }
+  reset()
 }
 
 const setBaseChoice = (field: 'positionAction' | 'rotationAction', value: Choice) => {
@@ -419,7 +413,7 @@ watch(textSource, () => {
   if (sourceMode.value === 'text') clearResult()
 })
 watch([visibleNumberPages, previewing], () => void loadVisibleNumberPages())
-watch(() => props.visible, clearResult)
+watch(() => props.visible, reset)
 </script>
 
 <template>
