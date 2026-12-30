@@ -53,14 +53,42 @@ class LotteryRobotReplyTemplateTest {
     }
 
     @Test
-    void shouldPutEachCombinedInstructionOnItsOwnLine() {
-        assertThat(template.betReceipt("玩家2", "20260809194", "2501各2,5201各2,2015各2", 2, 3,
+    void receiptsKeepThePlayersOriginalCommand() {
+        String combined = "2501各2,5201各2,2015各2";
+        assertThat(template.betReceipt("玩家2", "20260809194", combined, 2, 3,
                 new BigDecimal("6"), new BigDecimal("100")))
-                .contains("[挂牌时间]194\n2501各2\n5201各2\n2015各2\n【户型审核成功】");
+                .contains("[挂牌时间]194\n" + combined + "\n【户型审核成功】");
+
+        String command = "取兄弟含12345千 870924135百012345789十071245689"
+                + "千百十尾合712345689千百十合017345689百十个合1234567890"
+                + "二数合2345三数合56789除对数27取值10-28四定各0.1";
+        String reply = template.betReceiptAcceptedWithoutDetails("玩家", "20261229216", command, 3, 2_662,
+                new BigDecimal("266.2"), new BigDecimal("1609.21"));
+        assertThat(reply).contains("[挂牌时间]216\n" + command + "\n【户型审核成功】");
+        assertThat(template.publicBetReceipt("玩家", reply)).contains(command);
+        assertThat(template.balanceNotEnough("玩家2", combined, new BigDecimal("6"), BigDecimal.ONE))
+                .contains("\n" + combined + "\n");
+    }
+
+    @Test
+    void receiptsCompleteOnlyTheSharedPartsOfShorthandCommands() {
+        String content = "1167\n1667\n1677倒4定各3";
+        String complete = "1167倒4定各3\n1667倒4定各3\n1677倒4定各3";
+        BigDecimal total = new BigDecimal("108");
+        BigDecimal balance = new BigDecimal("7633.20");
+        String receipt = template.betReceipt("李四", "20261229258", content, 4, 36, total, balance);
+        assertThat(receipt).contains("\n" + complete + "\n【户型审核成功】", "【套内】:36", "【套外】:108.0");
+        assertThat(template.publicBetReceipt("李四", receipt)).contains(complete);
+        assertThat(template.balanceNotEnough("李四", content, total, BigDecimal.ONE))
+                .contains("\n" + complete + "\n【此需】：108");
+        assertThat(template.normalizeAcceptedReceipt(receipt.replace(complete, content))).isEqualTo(receipt);
+
         assertThat(template.betReceipt("小男孩", "20261219276", "221\n226\n225上奖四定各0.5", 2, 318,
                 new BigDecimal("159"), new BigDecimal("8054.88")))
-                .contains("[挂牌时间]276\n221上奖四定各0.5\n226上奖四定各0.5"
-                        + "\n225上奖四定各0.5\n【户型审核成功】");
+                .contains("\n221上奖四定各0.5\n226上奖四定各0.5\n225上奖四定各0.5\n【户型审核成功】");
+        assertThat(template.betReceipt("玩家", "20261229258", "133652769倒三定\n1365537690倒四定各1", 1, 2_382,
+                new BigDecimal("2382"), balance))
+                .contains("\n133652769倒三定各1\n1365537690倒四定各1\n【户型审核成功】");
     }
 
     @Test

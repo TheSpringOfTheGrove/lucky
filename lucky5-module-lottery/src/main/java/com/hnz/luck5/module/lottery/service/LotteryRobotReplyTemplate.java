@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_LIMIT_INVALID;
@@ -25,6 +26,8 @@ public class LotteryRobotReplyTemplate {
 
     private static final String INVALID_COMMAND_FORMAT = "交房源样式错误";
     private static final String PLAY_NOT_ENABLED = "当前玩法未开启";
+    private static final Pattern ACCEPTED_RECEIPT_COMMANDS = Pattern.compile(
+            "(?ms)(^\\[挂牌时间\\][^\\r\\n]*\\R)(.*?)(?=\\R【户型审核成功】)");
     private static final Pattern REJECTED_COMMAND_BLOCK = Pattern.compile(
             "(?m)^\\[[^\\r\\n]*\\]\\R(?:" + INVALID_COMMAND_FORMAT + "|" + PLAY_NOT_ENABLED
                     + "|" + Pattern.quote(BET_LIMIT_INVALID.getMsg()) + ")\\R");
@@ -217,7 +220,7 @@ public class LotteryRobotReplyTemplate {
     public String cancelSuccessReceipt(String memberName, String period, int sequence, String content,
                                        int itemCount, BigDecimal refunded, BigDecimal balance) {
         return "@" + memberName + "\n[挂牌时间]" + period
-                + "\n【编号】： " + sequence + "\n" + displayCommands(content)
+                + "\n【编号】： " + sequence + "\n" + bettingService.completeCommandsForReceipt(content)
                 + "\n【套内】：" + itemCount
                 + "\n【退面积】：" + receiptBetAmount(refunded)
                 + "\n【面积】：" + receiptMoney(balance)
@@ -241,7 +244,7 @@ public class LotteryRobotReplyTemplate {
     }
 
     public String balanceNotEnough(String memberName, String content, BigDecimal required, BigDecimal balance) {
-        return "@" + memberName + "\n【房源不足】\n" + displayCommands(content)
+        return "@" + memberName + "\n【房源不足】\n" + bettingService.completeCommandsForReceipt(content)
                 + "\n【此需】：" + number(required)
                 + "\n【您目前】：" + number(balance);
     }
@@ -311,18 +314,21 @@ public class LotteryRobotReplyTemplate {
 
     public String normalizeAcceptedReceipt(String receipt) {
         if (receipt == null || !receipt.contains("【户型审核成功】")) return receipt;
-        return String.join("\n", receipt.replace("\r\n", "\n").lines()
+        String normalized = String.join("\n", receipt.replace("\r\n", "\n").lines()
                 .filter(line -> !"已受理".equals(line.trim())).toList()).stripTrailing();
+        return ACCEPTED_RECEIPT_COMMANDS.matcher(normalized).replaceFirst(match -> Matcher.quoteReplacement(
+                match.group(1) + bettingService.completeCommandsForReceipt(match.group(2))));
     }
 
     private String betReceipt(String memberName, String period, String content, int sequence, int itemCount,
                               BigDecimal amount, BigDecimal balance, String action) {
-        return renderBetReceipt(memberName, period, displayCommands(content), sequence, itemCount, amount, balance, action);
+        return renderBetReceipt(memberName, period, content, sequence, itemCount, amount, balance, action);
     }
 
     private String renderBetReceipt(String memberName, String period, String commands, int sequence, int itemCount,
                                     BigDecimal amount, BigDecimal balance, String action) {
-        return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period) + "\n" + commands
+        return "@" + memberName + "\n[挂牌时间]" + periodSuffix(period) + "\n"
+                + bettingService.completeCommandsForReceipt(commands)
                 + "\n【户型审核成功】√√\n【编号】" + sequence
                 + "\n【套内】:" + itemCount + "\n【套外】:" + receiptBetAmount(amount)
                 + "\n【面积】:" + receiptMoney(balance) + "\n\n" + action;
@@ -334,10 +340,6 @@ public class LotteryRobotReplyTemplate {
 
     private String receiptMoney(BigDecimal value) {
         return value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
-    }
-
-    private String displayCommands(String content) {
-        return String.join("\n", bettingService.splitCommandsForDisplay(content));
     }
 
     /** Group receipts use the same visible fields as the member's receipt. */
