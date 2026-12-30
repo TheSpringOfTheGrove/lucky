@@ -629,7 +629,7 @@ public class LotteryServiceImpl implements LotteryService {
                 "member", item.getMember(), "period", item.getPeriod(),
                 "content", item.getContent(), "status", item.getStatus(), "orderId", item.getOrderId(), "error", item.getError(),
                 "commandType", item.getCommandType(), "messageType", value(item.getMessageType(), TYPE_PLAYER),
-                "reply", roomDisplayText(normalizeHistoricalRoomReply(item.getReply())), "processedAt", date(item.getProcessedAt()),
+                "reply", storedRobotReply(item), "processedAt", date(item.getProcessedAt()),
                 "createdAt", date(item.getCreateTime()), "sentAt", date(item.getCreateTime()),
                 "replyUpdatedAt", StrUtil.isBlank(item.getReply()) ? null : date(item.getUpdateTime()),
                 "time", date(item.getCreateTime()));
@@ -661,14 +661,13 @@ public class LotteryServiceImpl implements LotteryService {
 
     /** The audit view and room replay the same receipt, including its current cancel state. */
     private String roomRobotReply(MessageDO item) {
-        String reply = roomDisplayText(normalizeHistoricalRoomReply(value(item.getReply(), "")));
+        String reply = value(storedRobotReply(item), "");
         if ("BET".equals(item.getCommandType()) && reply.endsWith("提交中")) return "";
         if (DRAW_RESULT_COMMANDS.contains(value(item.getCommandType(), ""))
                 && value(item.getContent(), "").replaceAll("\\D", "").matches("\\d{5}")) {
             return robotReplyTemplate.drawResult(item.getPeriod(), item.getContent());
         }
         if (!"BET".equals(item.getCommandType())) return reply;
-        reply = robotReplyTemplate.normalizeAcceptedReceipt(reply);
         if (StrUtil.isNotBlank(item.getOrderId()) && StrUtil.isNotBlank(reply)
                 && !reply.contains("下注失败") && !reply.contains("正在确认明细") && !reply.contains("提交中")
                 && !reply.contains("点击退码") && !reply.contains("已退码")
@@ -693,11 +692,18 @@ public class LotteryServiceImpl implements LotteryService {
                 .replaceAll("(?m)^现在[ \\t]*[：:][ \\t]*", "现在:");
     }
 
+    private String storedRobotReply(MessageDO item) {
+        String reply = normalizeHistoricalRoomReply(item.getReply());
+        return switch (value(item.getCommandType(), "")) {
+            case "BET" -> robotReplyTemplate.normalizeAcceptedReceipt(reply);
+            case "BET_REJECTED", LotteryCancelNoticePublisher.COMMAND_TYPE -> reply;
+            default -> roomDisplayText(reply);
+        };
+    }
+
     /**
-     * Persist and replay robot text in the same line-oriented form used by the room.
-     * A legacy reply can contain several complete {@code 各金额} commands on one line;
-     * the room displays those commands on separate lines, so the audit list must do so
-     * as well instead of showing a different, comma-packed representation.
+     * Format legacy robot summaries that contain several complete {@code 各金额} commands on one line.
+     * Receipts format their command text in the template.
      */
     private String roomDisplayText(String text) {
         if (StrUtil.isBlank(text)) return text;
@@ -1749,8 +1755,8 @@ public class LotteryServiceImpl implements LotteryService {
                 if (message != null) {
                     message.setCommandType("BET");
                     message.setMessageType(TYPE_AUTO_PROXY);
-                    message.setReply(roomDisplayText(robotReplyTemplate.betReceipt(result.member(), result.period(), reqVO.getContent(),
-                            result.periodSequence(), result.itemCount(), result.amount(), result.balance())));
+                    message.setReply(robotReplyTemplate.betReceipt(result.member(), result.period(), reqVO.getContent(),
+                            result.periodSequence(), result.itemCount(), result.amount(), result.balance()));
                     message.setProcessedAt(LocalDateTime.now());
                     messageMapper.updateById(message);
                 }
@@ -2024,8 +2030,8 @@ public class LotteryServiceImpl implements LotteryService {
         message.setError("");
         message.setCommandType("BET");
         message.setMessageType(orderType);
-        message.setReply(roomDisplayText(robotReplyTemplate.betReceipt(member.getName(), order.getPeriod(), order.getContent(),
-                periodSequence, parsed.size(), total, balance, commands.rejected())));
+        message.setReply(robotReplyTemplate.betReceipt(member.getName(), order.getPeriod(), order.getContent(),
+                periodSequence, parsed.size(), total, balance, commands.rejected()));
         message.setProcessedAt(LocalDateTime.now());
         message.setCreateTime(roomMessageCreateTime(reqVO.getSentAt()));
         message.setUserId(member.getUserId());
@@ -4434,7 +4440,7 @@ public class LotteryServiceImpl implements LotteryService {
         message.setError("");
         message.setCommandType(type);
         message.setMessageType(isAutoProxy(member) ? TYPE_AUTO_PROXY : TYPE_PLAYER);
-        message.setReply(roomDisplayText(reply));
+        message.setReply("BET_REJECTED".equals(type) ? reply : roomDisplayText(reply));
         message.setProcessedAt(LocalDateTime.now());
         message.setCreateTime(roomMessageCreateTime(reqVO.getSentAt()));
         message.setUserId(member.getUserId());
