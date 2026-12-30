@@ -181,6 +181,26 @@ class LotteryMessageQueryTest {
     }
 
     @Test
+    void roomAndAuditKeepTheReceiptCommandAsSubmitted() {
+        String command = "2501各2,  5201各2，2015各2";
+        String reply = "@玩家A\n[挂牌时间]001\n" + command + "\n【户型审核成功】√√\n点击退码";
+        MessageDO bet = message(5L, "玩家A", "20260810001", command, reply);
+        bet.setCommandType("BET");
+        bet.setStatus("成功");
+        bet.setOrderId("O-1");
+        bet.setMemberId("M-1");
+        stubDisplayPage(List.of(bet));
+        MemberDO viewer = new MemberDO();
+        viewer.setId("M-1");
+        Map<String, Object> room = ReflectionTestUtils.invokeMethod(service, "roomMessageMap",
+                bet, viewer, Map.of(), Map.of());
+
+        assertThat(room).containsEntry("reply", reply);
+        assertThat(service.getMessages(new LotteryReqVO.MessagePage()).getList().get(0).get("content"))
+                .isEqualTo(reply);
+    }
+
+    @Test
     void replaysLegacyCommaSeparatedDrawWithFiveBallsAndSameRoomReply() {
         MessageDO draw = message(6L, "", "20260928215", "9,9,7,9,6",
                 "^^--| 215期开奖结果-9|,|9|,|7|,|9|,|6|和");
