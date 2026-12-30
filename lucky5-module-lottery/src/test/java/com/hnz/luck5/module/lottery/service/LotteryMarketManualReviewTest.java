@@ -1,8 +1,10 @@
 package com.hnz.luck5.module.lottery.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.hnz.luck5.framework.tenant.core.util.TenantUtils;
 import com.hnz.luck5.module.lottery.dal.dataobject.BetItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MarketRouteItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.MemberDO;
@@ -17,6 +19,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -25,10 +28,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import org.mockito.ArgumentCaptor;
 
 class LotteryMarketManualReviewTest {
 
@@ -79,11 +82,14 @@ class LotteryMarketManualReviewTest {
         when(messageMapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
 
         LotteryMarketOrderStateService.ManualReviewResult result =
-                service.confirmManualReviewAccepted(229L, "O-1", "external-bet-1");
+                TenantUtils.execute(47L, () -> service.confirmManualReviewAccepted(229L, "O-1", "external-bet-1"));
 
         assertThat(result.routeCount()).isEqualTo(2);
         assertThat(result.amount()).isEqualByComparingTo("0.20");
         assertThat(result.marketStatus()).isEqualTo("CONFIRMED");
+        ArgumentCaptor<LambdaQueryWrapper<MarketRouteItemDO>> routeQuery = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(routeMapper).selectList(routeQuery.capture());
+        assertRouteTenant(routeQuery.getValue(), 47L);
         verify(orderMapper).update(any(), any(LambdaUpdateWrapper.class));
         verify(routeMapper).update(any(), any(LambdaUpdateWrapper.class));
     }
@@ -95,12 +101,38 @@ class LotteryMarketManualReviewTest {
         when(orderMapper.selectOne(any())).thenReturn(order);
         when(routeMapper.selectList(any())).thenReturn(List.of());
 
-        assertThat(service.claimSubmit(229L, "O-1")).isNull();
+        LotteryMarketOrderStateService.DispatchContext context =
+                TenantUtils.execute(47L, () -> service.claimSubmit(229L, "O-1"));
+        assertThat(context).isNull();
 
         ArgumentCaptor<LambdaUpdateWrapper<OrderDO>> update = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
         verify(orderMapper).update(org.mockito.ArgumentMatchers.isNull(), update.capture());
         assertThat(update.getValue().getParamNameValuePairs().values()).contains("MANUAL_REVIEW")
                 .doesNotContain("SUBMITTING");
+    }
+
+    @Test
+    void recoveryScopesRouteQueriesToEachPersistedOrderTenant() {
+        OrderDO retry = manualReviewOrder().setId("O-2").setMarketStatus("RETRY");
+        retry.setTenantId(71L);
+        OrderDO verifying = manualReviewOrder().setId("O-3").setMarketStatus("VERIFYING");
+        verifying.setTenantId(72L);
+        OrderDO manualReview = manualReviewOrder();
+        manualReview.setTenantId(73L);
+        when(orderMapper.selectList(any())).thenReturn(
+                List.of(), List.of(retry), List.of(), List.of(verifying, manualReview));
+        when(routeMapper.selectCount(any())).thenReturn(1L);
+        when(routeMapper.selectList(any())).thenReturn(List.of());
+
+        List<OrderDO> recoverable = TenantUtils.executeIgnore(service::recoverableOrders);
+
+        assertThat(recoverable).containsExactly(retry, verifying);
+        ArgumentCaptor<LambdaQueryWrapper<MarketRouteItemDO>> routeQuery = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(routeMapper, times(2)).selectCount(routeQuery.capture());
+        assertRouteTenant(routeQuery.getAllValues().get(0), 71L);
+        assertRouteTenant(routeQuery.getAllValues().get(1), 72L);
+        verify(routeMapper).selectList(routeQuery.capture());
+        assertRouteTenant(routeQuery.getValue(), 73L);
     }
 
     @Test
@@ -139,6 +171,7 @@ class LotteryMarketManualReviewTest {
         OrderDO order = new OrderDO();
         order.setId("O-1");
         order.setUserId(229L);
+        order.setTenantId(47L);
         order.setMemberId("M-1");
         order.setMemberName("玩家1");
         order.setPeriod("20260818240");
@@ -149,6 +182,12 @@ class LotteryMarketManualReviewTest {
         order.setPeriodSequence(1);
         order.setVersion(0);
         return order;
+    }
+
+    private void assertRouteTenant(LambdaQueryWrapper<MarketRouteItemDO> query, Long tenantId) {
+        assertThat(query.getSqlSegment()).contains("tenant_id = #{ew.paramNameValuePairs.MPGENVAL1}",
+                "user_id =", "order_id =");
+        assertThat(query.getParamNameValuePairs()).containsEntry("MPGENVAL1", tenantId);
     }
 
     private MarketRouteItemDO route(String id, String amount) {

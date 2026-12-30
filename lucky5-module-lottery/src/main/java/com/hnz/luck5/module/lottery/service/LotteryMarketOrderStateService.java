@@ -7,6 +7,7 @@ import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.hnz.luck5.framework.datapermission.core.util.DataPermissionUtils;
+import com.hnz.luck5.framework.tenant.core.context.TenantContextHolder;
 import com.hnz.luck5.module.lottery.dal.dataobject.BetItemDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.LotteryConfigDO;
 import com.hnz.luck5.module.lottery.dal.dataobject.IssueDO;
@@ -665,7 +666,9 @@ public class LotteryMarketOrderStateService {
         return candidates.stream().filter(order -> {
             if ("RETRY".equals(order.getMarketStatus())) {
                 return DataPermissionUtils.executeIgnore(() -> routeItemMapper.selectCount(
-                        new LambdaQueryWrapper<MarketRouteItemDO>().eq(MarketRouteItemDO::getUserId, order.getUserId())
+                        new LambdaQueryWrapper<MarketRouteItemDO>()
+                                .eq(MarketRouteItemDO::getTenantId, order.getTenantId())
+                                .eq(MarketRouteItemDO::getUserId, order.getUserId())
                                 .eq(MarketRouteItemDO::getOrderId, order.getId())
                                 .eq(MarketRouteItemDO::getStatus, "RETRY")
                                 .and(wrapper -> wrapper.isNull(MarketRouteItemDO::getNextRetryAt)
@@ -673,14 +676,16 @@ public class LotteryMarketOrderStateService {
             }
             if ("VERIFYING".equals(order.getMarketStatus())) {
                 return DataPermissionUtils.executeIgnore(() -> routeItemMapper.selectCount(
-                        new LambdaQueryWrapper<MarketRouteItemDO>().eq(MarketRouteItemDO::getUserId, order.getUserId())
+                        new LambdaQueryWrapper<MarketRouteItemDO>()
+                                .eq(MarketRouteItemDO::getTenantId, order.getTenantId())
+                                .eq(MarketRouteItemDO::getUserId, order.getUserId())
                                 .eq(MarketRouteItemDO::getOrderId, order.getId())
                                 .eq(MarketRouteItemDO::getStatus, "VERIFYING")
                                 .and(wrapper -> wrapper.isNull(MarketRouteItemDO::getNextRetryAt)
                                         .or().le(MarketRouteItemDO::getNextRetryAt, now)))) > 0;
             }
             if ("MANUAL_REVIEW".equals(order.getMarketStatus())) {
-                List<MarketRouteItemDO> routes = routes(order.getUserId(), order.getId()).stream()
+                List<MarketRouteItemDO> routes = routes(order.getTenantId(), order.getUserId(), order.getId()).stream()
                         .filter(item -> money(item.getMarketAmount()).signum() > 0).toList();
                 return !routes.isEmpty() && routes.stream().allMatch(item ->
                         "MANUAL_REVIEW".equals(item.getStatus()) && StrUtil.isNotBlank(item.getMarketGuid())
@@ -705,9 +710,16 @@ public class LotteryMarketOrderStateService {
     }
 
     private List<MarketRouteItemDO> routes(Long userId, String orderId) {
+        return routes(TenantContextHolder.getRequiredTenantId(), userId, orderId);
+    }
+
+    private List<MarketRouteItemDO> routes(Long tenantId, Long userId, String orderId) {
         return DataPermissionUtils.executeIgnore(() -> routeItemMapper.selectList(
-                new LambdaQueryWrapper<MarketRouteItemDO>().eq(MarketRouteItemDO::getUserId, userId)
-                        .eq(MarketRouteItemDO::getOrderId, orderId).orderByAsc(MarketRouteItemDO::getCreateTime)));
+                new LambdaQueryWrapper<MarketRouteItemDO>()
+                        .eq(MarketRouteItemDO::getTenantId, tenantId)
+                        .eq(MarketRouteItemDO::getUserId, userId)
+                        .eq(MarketRouteItemDO::getOrderId, orderId)
+                        .orderByAsc(MarketRouteItemDO::getCreateTime)));
     }
 
     private void updateConfirmedMessage(Long userId, String orderId) {
