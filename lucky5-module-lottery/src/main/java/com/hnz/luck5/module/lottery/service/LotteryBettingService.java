@@ -46,6 +46,8 @@ public class LotteryBettingService {
             "^[0-9X+\\-。头千百十尾个五倒定合含除取现配一二三四两字位走上奖数组值范围排复式全转乘号位置兄弟重复对大小单双龙虎和]+$");
     private static final Pattern EMPTY_POSITION_EXCLUSION = Pattern.compile(
             "^[一二三四]定除(?:头|千|百|十|尾|个|五)+含[0-9]+");
+    private static final Pattern UNPOSITIONED_WALK = Pattern.compile("^[0-9]+走([0-9]+)[二三四]定");
+    private static final Pattern COPIED_DIGIT_POOL = Pattern.compile("([0-9]{2,10}?)\\1+");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -57,6 +59,15 @@ public class LotteryBettingService {
                     + "(?=$|[，,、；;/@\\s]+|(?=[^，,、；;./@\\s].*?"
                     + COMMAND_AMOUNT_START_PATTERN + "))");
     private static final Pattern COMMAND_SEPARATOR = Pattern.compile("[，,、；;\\r\\n]+|\\\\\\h*\\R");
+    private static final String EXPLICIT_REVERSE_FIXED_MODE = "(?:(?:全)?倒[一二两三四1-4](?:字)?定|[二两三四](?:字)?定倒)";
+    private static final Pattern NUMERIC_REVERSE_FIXED_MODE = Pattern.compile(
+            "(?<=[0-9])((?:全)?倒)([1-4])(?=(?:字)?定)");
+    private static final Pattern SHARED_REVERSE_FIXED_CLAUSE = Pattern.compile(
+            "\\G([0-9]+" + EXPLICIT_REVERSE_FIXED_MODE + ")[，,、；;\\s]*");
+    private static final Pattern SHARED_REVERSE_AMOUNT = Pattern.compile("(?:各|=)" + AMOUNT_VALUE_PATTERN + "$");
+    private static final Pattern INHERITED_MULTILINE_SUFFIX = Pattern.compile(
+            "^[0-9]+((?:上奖四(?:字)?定|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
+                    + AMOUNT_VALUE_PATTERN + ")$");
     private static final Map<Character, Integer> POSITION_INDEX = Map.of(
             '头', 0, '千', 0, '百', 1, '十', 2, '尾', 3, '个', 3, '五', 4);
     private static final Map<Character, Integer> CHINESE_COUNT = Map.of('一', 1, '二', 2, '三', 3, '四', 4);
@@ -162,7 +173,10 @@ public class LotteryBettingService {
             if (!separators.region(amounts.end(), command.length()).find()
                     || !command.substring(amounts.end(), separators.start()).isBlank()) continue;
             String rest = command.substring(separators.end()).strip();
-            if (!rest.isEmpty()) return List.of(command.substring(0, amounts.end()).strip(), rest);
+            if (!rest.isEmpty()) {
+                return List.of(command.substring(0, amounts.end()).strip(), rest).stream()
+                        .flatMap(part -> splitSharedAmountCommands(part).stream()).toList();
+            }
         }
         return explicit;
     }
@@ -222,6 +236,19 @@ public class LotteryBettingService {
      */
     public List<String> splitCommandsForDisplay(String rawContent) {
         return List.copyOf(splitCommands(rawContent));
+    }
+
+    /** Expands shared suffixes for a receipt while retaining fully written commands as submitted. */
+    public String completeCommandsForReceipt(String content) {
+        List<String> groups;
+        try {
+            groups = splitCommandGroups(content);
+        } catch (ServiceException ignored) {
+            return content;
+        }
+        List<String> commands = groups.stream()
+                .flatMap(group -> splitSharedAmountCommands(group).stream()).toList();
+        return commands.size() > groups.size() ? String.join("\n", commands) : content;
     }
 
     private List<ParsedBet> parseSingle(String rawContent, BetPricing pricing) {
@@ -745,6 +772,12 @@ public class LotteryBettingService {
         DocBase direct = parseDocumentDirectBase(expression);
         if (direct != null) return direct;
 
+        // A value-filter chain with a four-slot attribute pattern implies 四定位.
+        if (Pattern.compile("^(?:取|除)?值(?:范围)?[0-9]+").matcher(expression).find()
+                && Pattern.compile("(?:取|除)[大小单双X]{4}(?![大小单双X重])").matcher(expression).find()
+                && validateDocumentFilters(expression)) {
+            return new DocBase(fullFixedSpace(4), "四定位", "regex4d", 0);
+        }
         return null;
     }
 
@@ -1222,8 +1255,15 @@ public class LotteryBettingService {
         if (expression.indexOf('走') >= 0 || expression.indexOf('移') >= 0) {
             // Preserve the legacy unpositioned 前池走后池 form below, but reject malformed
             // positioned-pool commands instead of accepting a much larger Cartesian product.
-            Matcher legacyWalk = Pattern.compile("^[0-9]+走[0-9]+[二三四]定").matcher(expression);
+            Matcher legacyWalk = UNPOSITIONED_WALK.matcher(expression);
             if (!legacyWalk.find() || expression.substring(legacyWalk.end()).matches(".*[走移].*")) {
+                throw exception(BET_CONTENT_INVALID);
+            }
+            // Reject a pasted copy of an entire distinct-digit pool. Individual repeated digits
+            // still determine inventory in valid legacy commands such as 98走112三定.
+            Matcher copiedPool = COPIED_DIGIT_POOL.matcher(legacyWalk.group(1));
+            if (copiedPool.matches()
+                    && copiedPool.group(1).chars().distinct().count() == copiedPool.group(1).length()) {
                 throw exception(BET_CONTENT_INVALID);
             }
         }
@@ -2339,14 +2379,17 @@ public class LotteryBettingService {
     }
 
     private List<String> splitCommands(String rawContent) {
+        return splitCommandGroups(rawContent).stream()
+                .flatMap(command -> splitSharedAmountCommands(command).stream()).toList();
+    }
+
+    private List<String> splitCommandGroups(String rawContent) {
         String value = trimCommandSeparators(rawContent);
         if (value.isEmpty()) return List.of(value);
-        List<String> inheritedMultilineCommands = splitInheritedMultilineCommands(value);
-        if (inheritedMultilineCommands != null) return inheritedMultilineCommands;
         // A copied Markdown line break may leave a backslash after the amount.
         List<String> explicitCommands = splitExplicitCommands(value);
         if (explicitCommands.size() > 1 && explicitCommands.stream().allMatch(this::hasAmountSuffix)) {
-            return explicitCommands.stream().flatMap(command -> splitCommands(command).stream()).toList();
+            return explicitCommands.stream().flatMap(command -> splitCommandGroups(command).stream()).toList();
         }
         validateQuickTranslationLineGrouping(value);
         // A sequence of numeric slash bets has no "各金额" marker. Split it before
@@ -2371,8 +2414,28 @@ public class LotteryBettingService {
             start = amountMatcher.end();
         }
         String remaining = value.substring(start).replaceAll(separatorPattern, "");
-        if (!remaining.isEmpty() || commands.size() <= 1) return List.of(value);
-        return commands;
+        return !remaining.isEmpty() || commands.size() <= 1 ? List.of(value) : commands;
+    }
+
+    private List<String> splitSharedAmountCommands(String value) {
+        List<String> inherited = splitInheritedMultilineCommands(value);
+        return inherited != null ? inherited : splitSharedReverseFixedAmount(value);
+    }
+
+    private List<String> splitSharedReverseFixedAmount(String value) {
+        if (value.indexOf('倒') == value.lastIndexOf('倒')) return List.of(value);
+        Matcher amount = SHARED_REVERSE_AMOUNT.matcher(value);
+        if (!amount.find()) return List.of(value);
+
+        // Each clause declares its own rotation size and inherits only the final unit amount.
+        Matcher clause = SHARED_REVERSE_FIXED_CLAUSE.matcher(value).region(0, amount.start());
+        List<String> commands = new ArrayList<>();
+        int end = 0;
+        while (clause.find()) {
+            commands.add(clause.group(1) + amount.group());
+            end = clause.end();
+        }
+        return end == amount.start() && commands.size() > 1 ? commands : List.of(value);
     }
 
     private List<String> splitExplicitCommands(String value) {
@@ -2384,27 +2447,24 @@ public class LotteryBettingService {
     }
 
     /**
-     * Digit-only lines inherit the complete {@code 上奖四定+金额} or {@code 倒+金额} suffix from the final line.
-     * Expanding at the
-     * command boundary keeps persistence and every receipt consistent with the accepted interpretation while
-     * retaining each line as an independent command (including overlapping selections).
+     * Digit-only lines inherit the final line's 上奖四定 or reverse mode and unit amount.
+     * Each expanded line is parsed independently, including any overlapping selections.
      */
     private List<String> splitInheritedMultilineCommands(String value) {
         String[] lines = value.split("\\R+", -1);
         if (lines.length < 2) return null;
-        Matcher finalCommand = Pattern.compile(
-                "^([0-9]+)(上奖四(?:字)?定|倒)((?:各|=)" + AMOUNT_VALUE_PATTERN + ")$")
-                .matcher(lines[lines.length - 1].trim());
+        String finalLine = lines[lines.length - 1].trim();
+        Matcher finalCommand = INHERITED_MULTILINE_SUFFIX.matcher(finalLine);
         if (!finalCommand.matches()) return null;
 
         List<String> commands = new ArrayList<>(lines.length);
-        String suffix = finalCommand.group(2) + finalCommand.group(3);
+        String suffix = finalCommand.group(1);
         for (int index = 0; index < lines.length - 1; index++) {
             String pool = lines[index].trim();
             if (!pool.matches("[0-9]+")) return null;
             commands.add(pool + suffix);
         }
-        commands.add(finalCommand.group(1) + suffix);
+        commands.add(finalLine);
         return commands;
     }
 
@@ -2456,7 +2516,9 @@ public class LotteryBettingService {
     }
 
     private String normalizeLegacyGrammar(String value) {
-        String normalized = normalizeHyphenatedOppositePairs(value)
+        String reverseModeNormalized = NUMERIC_REVERSE_FIXED_MODE.matcher(value)
+                .replaceAll(mode -> mode.group(1) + "一二三四".charAt(mode.group(2).charAt(0) - '1'));
+        String normalized = normalizeHyphenatedOppositePairs(reverseModeNormalized)
                 .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
                 .replaceFirst("^([0-9]+(?:全)?倒[二三四])字定", "$1定")
                 .replaceFirst("^([0-9]{4})四(?:字)?定(?=各|=|$)", "$1倒四定");
@@ -2531,6 +2593,9 @@ public class LotteryBettingService {
                 .matcher(normalized).find()) {
             normalized = normalized.replace("取兄弟", "取两兄弟");
         }
+        // A leading sibling filter may precede the position pools of a 四定 command.
+        normalized = normalized.replaceFirst(
+                "^(取|除)兄弟(?=(?:含[0-9]+)?[头千百十尾个][0-9]+.*四(?:字)?定)", "$1两兄弟");
         return normalized;
     }
 
