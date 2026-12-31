@@ -38,6 +38,11 @@ public class LotteryBettingService {
     private static final String AMOUNT_VALUE_PATTERN = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
     private static final Pattern QUICK_PICK_AMOUNT_SUFFIX = Pattern.compile(
             "(?:各|=|/|[:：])(" + AMOUNT_VALUE_PATTERN + ")$");
+    private static final Pattern TRAILING_INTEGER_AMOUNT_POINT = Pattern.compile("((?:各|=)[0-9]+)\\.$");
+    private static final Pattern ZERO_PADDED_IMPLICIT_FULL_REVERSE_AMOUNT =
+            Pattern.compile("^[0-9]+全倒(?:各|=)0[0-9]+(?:\\.[0-9]+)?$");
+    private static final Pattern SPACED_FOUR_POSITION_PATTERN =
+            Pattern.compile("^(?=[0-9Xx+\\h]*[Xx+])(?:[0-9Xx+]\\h*){4}$");
     private static final Pattern BASIC_AMOUNTS = Pattern.compile(
             "(?:[大小单双龙虎和]" + AMOUNT_VALUE_PATTERN + ")+");
     private static final Pattern SINGLE_BASIC_AMOUNT = Pattern.compile(
@@ -56,9 +61,37 @@ public class LotteryBettingService {
             Pattern.compile("^(四(?:字)?定(?:位)?)?" + FOUR_FIXED_POSITION_AND_ROTATION_POOLS
                     + "(?![0-9配]|五位二定|[一二三四](?:字)?[定现])");
     private static final Pattern FOUR_POSITION_SUM = Pattern.compile("([头千百十尾个]{4})合[0-9]+");
+    private static final Pattern MALFORMED_FIXED_SYNTAX = Pattern.compile(
+            "[一二三四](?:字)?定(?:位)?定"
+                    + "|^(?:[头千百十尾个][0-9]+)+[头千百十尾个][二三四](?:字)?定"
+                    + "|^三(?:字)?定(?:位)?配.*(?:取|除)(?:双双重|两双重)"
+                    + "|^[二三四](?:字)?定(?:位)?[头千百十尾个]{2,4}(?=[取除])"
+                    + "|^四(?:字)?定(?:位)?[头千百十尾个][0-9]+配[0-9]+配[0-9]+"
+                    + "|^[0-9]+[头千百十尾个]{2,4}合[0-9]+"
+                    + "|(?:取|除)[0-9]+值");
+    private static final Pattern SHARED_POSITION_POOL_ONLY = Pattern.compile(
+            "^([0-9]+)[头千百十尾个]{2,4}(?=各|=)");
+    private static final Pattern ONE_POSITION_THEN_BARE_SUM = Pattern.compile(
+            "^([头千百十尾个])[0-9]+([头千百十尾个]{2,3})合[0-9]+");
+    private static final Pattern CLOSING_PAIR_POOL = Pattern.compile("^[0-9]+(?:配[0-9]+)+配");
+    private static final Pattern STRAY_DIGIT_AFTER_SIBLING_EXCLUSION = Pattern.compile(
+            "(除[二两三四]兄弟)[0-9](?=除[0-9]+[头千百十尾个])");
     private static final Pattern LEADING_NUMBER_SUM_FILTER = Pattern.compile("^(?:两|二|三)数合[0-9]+");
     private static final Pattern FOUR_POSITION_ATTRIBUTE_FILTER =
             Pattern.compile("(?:取|除)[大小单双X]{4}(?![大小单双X重])");
+    private static final Pattern SINGLE_POSITION_THREE_FIXED =
+            Pattern.compile("^([头千百十尾个])[0-9]+三(?:字)?定(?:位)?");
+    private static final Pattern REQUIRED_POSITION_SUM = Pattern.compile("取([头千百十尾个]{2,4})合[0-9]+");
+    private static final Pattern LEADING_PAIR_POOLS = Pattern.compile("^(除)?配[0-9]+配[0-9]+(?![0-9配])");
+    private static final Pattern EXPLICIT_POSITION_SUM_START = Pattern.compile("^(?:取|除)?[千百十个]{2,4}合[0-9]+");
+    private static final Pattern LEADING_TWO_NUMBER_SUM_FILTER =
+            Pattern.compile("^(?:两|二)数合[0-9]+");
+    private static final Pattern SIBLING_ALIAS_WITH_BASE = Pattern.compile(
+            "^(?:[0-9]+(?:全)?倒四(?:字)?定"
+                    + "|(?:取)?配[0-9]+(?:配[0-9]+){1,3}四(?:字)?定(?:位)?"
+                    + "|三(?:字)?定(?:位)?配[0-9]+(?:配[0-9]+){1,2}"
+                    + "|(?:[千百十个][0-9]+)+四(?:字)?定(?:位)?(?=(?:取|除)?[千百十个]{2,4}合)"
+                    + "|[0-9]+(?:千百十)(?![千百十个五]))");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -79,6 +112,13 @@ public class LotteryBettingService {
     private static final Pattern INHERITED_MULTILINE_SUFFIX = Pattern.compile(
             "^[0-9]+((?:上奖四(?:字)?定|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
                     + AMOUNT_VALUE_PATTERN + ")$");
+    private static final Pattern INHERITED_REVERSE_SUFFIX = Pattern.compile(
+            "^[0-9]+(" + EXPLICIT_REVERSE_FIXED_MODE + "|(?:全)?倒)(.*?)([各=]"
+                    + AMOUNT_VALUE_PATTERN + ")$");
+    private static final Pattern REVERSE_WITHOUT_AMOUNT = Pattern.compile(
+            "^[0-9]+(?:" + EXPLICIT_REVERSE_FIXED_MODE + "|(?:全)?倒)(?:各|=)$");
+    private static final Pattern INHERITED_FOUR_DIGIT_SLASH = Pattern.compile(
+            "^[0-9]{4}/(" + AMOUNT_VALUE_PATTERN + ")$");
     private static final Map<Character, Integer> POSITION_INDEX = Map.of(
             '头', 0, '千', 0, '百', 1, '十', 2, '尾', 3, '个', 3, '五', 4);
     private static final Map<Character, Integer> CHINESE_COUNT = Map.of('一', 1, '二', 2, '三', 3, '四', 4);
@@ -130,6 +170,10 @@ public class LotteryBettingService {
     }
 
     public RoomCommands parseRoomCommands(String rawContent, List<OddDO> odds, Predicate<ParsedBet> allowedPlay) {
+        return parseRoomCommands(rawContent, new BetPricing(odds, false), allowedPlay);
+    }
+
+    private RoomCommands parseRoomCommands(String rawContent, BetPricing pricing, Predicate<ParsedBet> allowedPlay) {
         List<String> commands;
         try {
             commands = splitCommands(rawContent);
@@ -140,7 +184,6 @@ public class LotteryBettingService {
         var pending = new ArrayDeque<>(commands);
         List<ParsedCommand> accepted = new ArrayList<>();
         List<RejectedCommand> rejected = new ArrayList<>();
-        BetPricing pricing = new BetPricing(odds, false);
         int itemCount = 0;
         while (!pending.isEmpty()) {
             String command = pending.removeFirst();
@@ -197,6 +240,7 @@ public class LotteryBettingService {
         List<ParsedCommand> result = new ArrayList<>();
         int itemCount = 0;
         for (String command : commands) {
+            if (pricing.preview() && commands.size() > 1 && hasZeroPaddedFullReverseAmount(command)) continue;
             List<ParsedBet> items;
             try {
                 items = parseSingle(command, pricing);
@@ -208,19 +252,27 @@ public class LotteryBettingService {
             if (itemCount > MAX_COMBINED_COMMAND_ITEMS) throw exception(BET_LIMIT_INVALID);
             result.add(new ParsedCommand(command, items));
         }
-        if (itemCount == 0 && !pricing.preview()) throw exception(BET_CONTENT_INVALID);
+        if (itemCount == 0 && (!pricing.preview() || result.isEmpty())) throw exception(BET_CONTENT_INVALID);
         return result;
     }
 
     public QuickPickPreview previewQuickPickInput(String rawContent) {
         String content = trimCommandSeparators(rawContent);
         String normalized = normalize(content);
-        Matcher suffix = QUICK_PICK_AMOUNT_SUFFIX.matcher(content);
+        Matcher suffix = QUICK_PICK_AMOUNT_SUFFIX.matcher(normalizeTerminalAmountPoint(content));
         boolean hasSuffix = suffix.find();
         boolean priced = hasSuffix || BASIC_AMOUNTS.matcher(normalized).matches()
                 || content.chars().anyMatch(c -> c == '各' || c == '=' || c == ':' || c == '：');
         String amountPrefix = normalized.matches("[大小单双龙虎和]") ? content : content + "各";
-        List<ParsedCommand> commands = parseCommands(priced ? content : amountPrefix + "1", new BetPricing(List.of(), true));
+        BetPricing previewPricing = new BetPricing(List.of(), true);
+        List<String> explicit = splitExplicitCommands(content);
+        // A separated reverse clause missing its amount must not hide earlier complete commands.
+        boolean incompleteTail = explicit.size() > 1
+                && REVERSE_WITHOUT_AMOUNT.matcher(explicit.get(explicit.size() - 1)).matches()
+                && explicit.subList(0, explicit.size() - 1).stream().anyMatch(this::hasAmountSuffix);
+        List<ParsedCommand> commands = incompleteTail
+                ? parseRoomCommands(content, previewPricing, bet -> true).accepted()
+                : parseCommands(priced ? content : amountPrefix + "1", previewPricing);
         List<QuickPickSelection> items = commands.stream().flatMap(command -> command.items().stream())
                 .map(bet -> new QuickPickSelection(bet.selection(), bet.amount())).toList();
         if (!priced) {
@@ -263,6 +315,9 @@ public class LotteryBettingService {
     }
 
     private List<ParsedBet> parseSingle(String rawContent, BetPricing pricing) {
+        rawContent = normalizeTerminalAmountPoint(rawContent);
+        if (hasZeroPaddedFullReverseAmount(rawContent)) throw exception(BET_CONTENT_INVALID);
+        validateFixedSyntax(rawContent);
         validateQuickTranslationStructure(normalize(rawContent));
         List<ParsedBet> quickTranslation = parseQuickTranslation(rawContent, pricing);
         if (quickTranslation != null) return quickTranslation;
@@ -426,7 +481,7 @@ public class LotteryBettingService {
     private List<ParsedBet> parseQuickTranslationLine(String rawExpression, BigDecimal perBetAmount,
                                                        BetPricing pricing) {
         String[] pieces = rawExpression.split("[，,、；;\\s]+", -1);
-        if (pieces.length > 1) {
+        if (pieces.length > 1 && !SPACED_FOUR_POSITION_PATTERN.matcher(rawExpression).matches()) {
             List<DocBase> direct = new ArrayList<>();
             boolean allDirect = true;
             for (String piece : pieces) {
@@ -507,6 +562,25 @@ public class LotteryBettingService {
         String expression = normalizeQuickTranslation(rawExpression);
         DocBase base = parseDocumentBase(expression);
         return base != null && validateDocumentFilters(expression.substring(base.consumed()));
+    }
+
+    private void validateFixedSyntax(String rawContent) {
+        // Check the player's word order before the compatibility rules move modes and pools.
+        String command = rawContent.replaceAll("\\h+", "");
+        if (MALFORMED_FIXED_SYNTAX.matcher(command).find()) throw exception(BET_CONTENT_INVALID);
+
+        Matcher pool = SHARED_POSITION_POOL_ONLY.matcher(command);
+        if (pool.find() && pool.group(1).chars().distinct().count() != pool.group(1).length()) {
+            throw exception(BET_CONTENT_INVALID);
+        }
+
+        // A disjoint sum after a single position pool needs a mode, a take/exclude marker,
+        // or a sum over all four positions to establish the rest of the layout.
+        Matcher disjointSum = ONE_POSITION_THEN_BARE_SUM.matcher(command);
+        if (disjointSum.find() && explicitFixedCount(command) == null && !hasFourPositionSum(command)
+                && !positionIndexes(disjointSum.group(2)).contains(POSITION_INDEX.get(disjointSum.group(1).charAt(0)))) {
+            throw exception(BET_CONTENT_INVALID);
+        }
     }
 
     private void validateQuickTranslationStructure(String content) {
@@ -956,7 +1030,11 @@ public class LotteryBettingService {
             }
             return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
         }
-        boolean upperPrize = expression.substring(cursor).startsWith("上奖");
+        String filters = expression.substring(cursor);
+        boolean upperPrize = filters.startsWith("上奖");
+        if (!upperPrize) {
+            inferredThreeFixedLayout(expression).forEach(position -> groups.putIfAbsent(position, chars(DIGITS)));
+        }
         List<String> selections = expandDocumentPositionGroups(groups, count, upperPrize);
         return new DocBase(selections, chineseCount(count) + "定位", "regex" + count + "d", cursor);
     }
@@ -1032,6 +1110,19 @@ public class LotteryBettingService {
         }
     }
 
+    private Set<Integer> inferredThreeFixedLayout(String command) {
+        Matcher base = SINGLE_POSITION_THREE_FIXED.matcher(command);
+        if (!base.find()) return Set.of();
+
+        int declaredPosition = POSITION_INDEX.get(base.group(1).charAt(0));
+        Set<Integer> required = new LinkedHashSet<>(Set.of(declaredPosition));
+        Matcher sums = REQUIRED_POSITION_SUM.matcher(command).region(base.end(), command.length());
+        while (sums.find()) required.addAll(positionIndexes(sums.group(1)));
+        // The default expansion leaves the last undeclared position blank. Only replace it for a complete layout.
+        int defaultBlank = declaredPosition == 3 ? 2 : 3;
+        return required.size() == 3 && required.contains(defaultBlank) ? required : Set.of();
+    }
+
     private List<String> expandDocumentPositionGroups(Map<Integer, Set<Character>> groups, int count,
                                                       boolean allOpenPositionCombinations) {
         List<Integer> missingPositions = new ArrayList<>(List.of(0, 1, 2, 3));
@@ -1103,7 +1194,8 @@ public class LotteryBettingService {
                 // position constraint; see normalizeLegacyGrammar.
                 Pattern.compile("^(取|除)[0-9]+(?:千|百|十|个|五)"),
                 Pattern.compile("^(?:取|除)?(?:千|百|十|个|五)+合[0-9]+"),
-                Pattern.compile("^(?:两|二)数合[0-9]+"),
+                LEADING_TWO_NUMBER_SUM_FILTER,
+                Pattern.compile("^除(?:两|二)数合[0-9]+"),
                 Pattern.compile("^三数合[0-9]+"),
                 Pattern.compile("^四数合[0-9]+"),
                 Pattern.compile("^(?:取|除)?含[0-9]+"),
@@ -2432,6 +2524,7 @@ public class LotteryBettingService {
 
     private List<String> splitSharedAmountCommands(String value) {
         List<String> inherited = splitInheritedMultilineCommands(value);
+        if (inherited == null) inherited = splitInheritedReverseNumbers(value);
         return inherited != null ? inherited : splitSharedReverseFixedAmount(value);
     }
 
@@ -2464,20 +2557,37 @@ public class LotteryBettingService {
      * Each expanded line is parsed independently, including any overlapping selections.
      */
     private List<String> splitInheritedMultilineCommands(String value) {
-        String[] lines = value.split("\\R+", -1);
-        if (lines.length < 2) return null;
-        String finalLine = lines[lines.length - 1].trim();
+        List<String> lines = Arrays.stream(value.split("\\R+", -1)).map(String::trim).toList();
+        if (lines.size() < 2) return null;
+        String finalLine = lines.get(lines.size() - 1);
         Matcher finalCommand = INHERITED_MULTILINE_SUFFIX.matcher(finalLine);
-        if (!finalCommand.matches()) return null;
+        if (finalCommand.matches()) {
+            return inheritNumberSuffix(lines, "[0-9]+", finalCommand.group(1));
+        }
+        Matcher slash = INHERITED_FOUR_DIGIT_SLASH.matcher(finalLine);
+        return slash.matches() ? inheritNumberSuffix(lines, "[0-9]{4}", "各" + slash.group(1)) : null;
+    }
 
-        List<String> commands = new ArrayList<>(lines.length);
-        String suffix = finalCommand.group(1);
-        for (int index = 0; index < lines.length - 1; index++) {
-            String pool = lines[index].trim();
-            if (!pool.matches("[0-9]+")) return null;
+    private List<String> splitInheritedReverseNumbers(String value) {
+        List<String> parts = splitExplicitCommands(value);
+        if (parts.size() < 2) return null;
+        Matcher reverse = INHERITED_REVERSE_SUFFIX.matcher(parts.get(parts.size() - 1));
+        if (!reverse.matches()) return null;
+
+        String filters = reverse.group(2);
+        if (!filters.isEmpty() && (!reverse.group(1).matches(EXPLICIT_REVERSE_FIXED_MODE)
+                || !validateDocumentFilters(normalizeQuickTranslation(filters)))) return null;
+        return inheritNumberSuffix(parts, "[0-9]+", reverse.group(1) + filters + reverse.group(3));
+    }
+
+    private List<String> inheritNumberSuffix(List<String> parts, String poolPattern, String suffix) {
+        int last = parts.size() - 1;
+        List<String> commands = new ArrayList<>(parts.size());
+        for (String pool : parts.subList(0, last)) {
+            if (!pool.matches(poolPattern)) return null;
             commands.add(pool + suffix);
         }
-        commands.add(finalLine);
+        commands.add(parts.get(last));
         return commands;
     }
 
@@ -2514,7 +2624,10 @@ public class LotteryBettingService {
             boolean concatenatedFixedCommands = line.matches(
                     "^(?:[0-9]{4}(?:各|=)(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?){2,}$");
             boolean concatenatedDottedPositionCommands = hasUnseparatedBoundary && line.contains("。");
-            if (concatenatedFixedCommands || concatenatedDottedPositionCommands) {
+            boolean concatenatedInferredThreeFixed = hasUnseparatedBoundary && commands.stream()
+                    .map(command -> command.replaceAll("\\h+", ""))
+                    .anyMatch(command -> !inferredThreeFixedLayout(command).isEmpty());
+            if (concatenatedFixedCommands || concatenatedDottedPositionCommands || concatenatedInferredThreeFixed) {
                 throw exception(BET_CONTENT_INVALID);
             }
         }
@@ -2533,8 +2646,15 @@ public class LotteryBettingService {
                 .replaceAll(mode -> mode.group(1) + "一二三四".charAt(mode.group(2).charAt(0) - '1'));
         String normalized = normalizeHyphenatedOppositePairs(reverseModeNormalized)
                 .replaceAll("值(\\d+)-(\\d+)", "值范围$1-$2")
+                // A bare trailing take does not add a second opposite-pair rule after an explicit exclusion.
+                .replaceAll("(除对数[0-9]{2,})取对数(?=各|=|$)", "$1")
                 .replaceFirst("^([0-9]+(?:全)?倒[二三四])字定", "$1定")
+                .replaceFirst("^([0-9]+)倒三(?:字)?现(?=各|=|$)", "$1三现")
                 .replaceFirst("^([0-9]{4})四(?:字)?定(?=各|=|$)", "$1倒四定");
+        if (CLOSING_PAIR_POOL.matcher(normalized).find()) {
+            // In the closing-配 form, a lone digit between these two exclusions is ignored.
+            normalized = STRAY_DIGIT_AFTER_SIBLING_EXCLUSION.matcher(normalized).replaceAll("$1");
+        }
         boolean leadingSharedPositionPool = Pattern.compile(
                 "^(?:头|千|百|十|尾|个|五){2,5}[0-9]+")
                 .matcher(normalized).find();
@@ -2599,9 +2719,10 @@ public class LotteryBettingService {
             normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
                     + implicitLeadingPairedFour.group(2);
         }
-        normalized = normalizeMixedFourFixedMode(normalized);
+        normalized = normalizeMixedFourFixedMode(inferFourFixedForPairedFilters(normalized));
         if (normalized.contains("取兄弟") && (MIXED_FOUR_FIXED.matcher(normalized).find()
                 || isImplicitFourFixedNumberSum(QUICK_PICK_AMOUNT_SUFFIX.matcher(normalized).replaceFirst(""))
+                || supportsSiblingAliasWithBase(normalized)
                 || Pattern.compile(
                         "^(?:除配[0-9]+配[0-9]+四(?:字)?定(?:位)?"
                                 + "|四(?:字)?定(?:位)?(?:(?:取|除)?配[0-9]+(?:配[0-9]+){1,3})?"
@@ -2615,6 +2736,40 @@ public class LotteryBettingService {
         return normalized;
     }
 
+    private String inferFourFixedForPairedFilters(String expression) {
+        Matcher pools = LEADING_PAIR_POOLS.matcher(expression);
+        if (!pools.find()) return expression;
+
+        String tail = expression.substring(pools.end());
+        String filters = normalizedDocumentFilterText(tail);
+        boolean implied = pools.group(1) == null
+                ? EXPLICIT_POSITION_SUM_START.matcher(filters).find() && hasFourPositionSum(filters)
+                : LEADING_TWO_NUMBER_SUM_FILTER.matcher(filters).find()
+                    && FOUR_POSITION_ATTRIBUTE_FILTER.matcher(filters).find();
+        if (!implied || !validateDocumentFilters(filters)) return expression;
+        return pools.group() + "四定" + tail;
+    }
+
+    private boolean supportsSiblingAliasWithBase(String expression) {
+        String command = normalizedDocumentFilterText(expression);
+        Matcher base = SIBLING_ALIAS_WITH_BASE.matcher(command);
+        if (base.find()) return validateDocumentFilters(command.substring(base.end()));
+
+        // A filter-only command beginning with a position sum can omit 四定 when a sum uses all four positions.
+        return EXPLICIT_POSITION_SUM_START.matcher(command).find()
+                && hasFourPositionSum(command) && validateDocumentFilters(command);
+    }
+
+    private String normalizedDocumentFilterText(String value) {
+        return QUICK_PICK_AMOUNT_SUFFIX.matcher(value).replaceFirst("")
+                .replace('头', '千').replace('尾', '个').replace('+', 'X');
+    }
+
+    private boolean hasFourPositionSum(String expression) {
+        return FOUR_POSITION_SUM.matcher(expression).results()
+                .anyMatch(sum -> positionIndexes(sum.group(1)).size() == 4);
+    }
+
     private String normalizeMixedFourFixedMode(String expression) {
         Matcher mixed = MIXED_FOUR_FIXED_WITH_LEADING_OR_OMITTED_MODE.matcher(expression);
         if (!mixed.find()) return expression;
@@ -2622,10 +2777,8 @@ public class LotteryBettingService {
         String tail = expression.substring(mixed.end());
         if (mixed.group(1) == null) {
             // A sum over all four positions supplies the omitted mode.
-            String filters = QUICK_PICK_AMOUNT_SUFFIX.matcher(tail).replaceFirst("");
-            boolean hasFourPositionSum = FOUR_POSITION_SUM.matcher(filters).results()
-                    .anyMatch(sum -> positionIndexes(sum.group(1)).size() == 4);
-            if (!hasFourPositionSum || !validateDocumentFilters(filters.replace('头', '千').replace('尾', '个'))) {
+            String filters = normalizedDocumentFilterText(tail);
+            if (!hasFourPositionSum(filters) || !validateDocumentFilters(filters)) {
                 return expression;
             }
         }
@@ -2654,7 +2807,16 @@ public class LotteryBettingService {
     }
 
     private boolean hasAmountSuffix(String command) {
-        return command.matches("(?s).+(?:各|=|/)(?:" + AMOUNT_VALUE_PATTERN + ")$");
+        return normalizeTerminalAmountPoint(command).matches("(?s).+(?:各|=|/)(?:" + AMOUNT_VALUE_PATTERN + ")$");
+    }
+
+    private String normalizeTerminalAmountPoint(String content) {
+        return TRAILING_INTEGER_AMOUNT_POINT.matcher(content).replaceFirst("$1");
+    }
+
+    private boolean hasZeroPaddedFullReverseAmount(String command) {
+        return command.contains("全倒") && ZERO_PADDED_IMPLICIT_FULL_REVERSE_AMOUNT.matcher(
+                normalizeTerminalAmountPoint(command).replaceAll("\\h+", "")).matches();
     }
 
     private String normalizeOppositePairSuffixAlias(String value) {
