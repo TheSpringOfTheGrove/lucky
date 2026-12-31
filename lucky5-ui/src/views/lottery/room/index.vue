@@ -1573,6 +1573,7 @@ onBeforeUnmount(() => {
             @focus="bottomPanel = ''"
           ></textarea>
           <button class="fast-select" type="button" @click="openQuickPicker"><span>快选</span></button>
+          <button class="martingale-button" type="button" @click="openMartingale">倍投</button>
           <button
             class="send-button"
             type="button"
@@ -1582,7 +1583,6 @@ onBeforeUnmount(() => {
           >
             {{ saving ? '处理中' : '发送' }}
           </button>
-          <button class="martingale-button" type="button" @click="openMartingale">倍投</button>
           <button
             class="history-toggle"
             :class="{ 'is-active': bottomPanel === 'commands' }"
