@@ -2036,6 +2036,59 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void acceptsSiblingShorthandForSharedPositionPoolsAndExplicitPositiveSums() {
+        String prefix = "千百十个9214567803千百十个合140258369千合472580369两数合";
+        String suffix = "三数合3456含1256取兄弟除四重除两双重除三重除对数168除大单单单各0.8";
+        String first = prefix + "09" + suffix;
+        String second = prefix + "12" + suffix;
+        String paired = "配0235配12678四定取两数合0246三数合0147取兄弟各0.5";
+        Map<String, Integer> counts = Map.of(first, 3_027, second, 2_976, paired, 5_260);
+
+        counts.forEach((command, count) -> {
+            List<LotteryBettingService.ParsedBet> expected = service.parse(command.replace("取兄弟", "取两兄弟"), odds);
+            assertThat(expected).hasSize(count);
+            var room = service.parseRoomCommands(command, odds, bet -> true);
+            assertThat(room.rejected()).isEmpty();
+            assertThat(room.accepted()).singleElement().satisfies(parsed -> {
+                assertThat(parsed.content()).isEqualTo(command);
+                assertThat(parsed.items()).containsExactlyElementsOf(expected);
+            });
+            assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+        });
+
+        String combined = first + "\n" + second;
+        var room = service.parseRoomCommands(combined, odds, bet -> true);
+        assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content).containsExactly(first, second);
+        assertThat(room.accepted()).flatExtracting(LotteryBettingService.ParsedCommand::items).hasSize(6_003);
+        assertThat(service.parsePreview(combined, odds)).hasSize(6_003);
+        assertThat(service.completeCommandsForReceipt(combined)).isEqualTo(combined);
+    }
+
+    @Test
+    void keepsSharedCurrentAndReverseSuffixesInSeparateGroups() {
+        String reverseSuffix = "倒三定各0.1";
+        List<String> reversePools = List.of("23689", "26789", "36789", "23678", "25689", "35689",
+                "23589", "34589", "35789", "23568", "34689");
+        String command = "25666\n34689三现各2\n" + String.join("\n", reversePools) + reverseSuffix;
+        List<String> expanded = new java.util.ArrayList<>(List.of("25666三现各2", "34689三现各2"));
+        reversePools.forEach(pool -> expanded.add(pool + reverseSuffix));
+        List<LotteryBettingService.ParsedBet> expected = expanded.stream()
+                .flatMap(part -> service.parse(part, odds).stream()).toList();
+
+        var room = service.parseRoomCommands(command, odds, bet -> true);
+        assertThat(room.rejected()).isEmpty();
+        assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content).containsExactlyElementsOf(expanded);
+        assertThat(room.accepted()).flatExtracting(LotteryBettingService.ParsedCommand::items)
+                .hasSize(2_654).containsExactlyElementsOf(expected);
+        assertThat(expected.stream().map(LotteryBettingService.ParsedBet::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("292.0");
+        assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+        assertThat(service.completeCommandsForReceipt(command)).isEqualTo(String.join("\n", expanded));
+        assertThat(service.splitCommandsForDisplay("25666\n25666\n34689三现各2"))
+                .containsExactly("25666三现各2", "25666三现各2", "34689三现各2");
+    }
+
+    @Test
     void acceptsSiblingAliasForFilterOnlyFourFixedWithPositionSums() {
         String command = "千百合123456789千百十合023456789千百十个合013456789两数合0246"
                 + "三数合0123456除三重除大大小小除对数468取兄弟各0.1";
