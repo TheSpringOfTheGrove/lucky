@@ -1927,6 +1927,204 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void completesThreeFixedSlotsRequiredByPositionalSumAndAcceptsTerminalAmountPoint() {
+        String prefix = "千1473690三定取十个合1479360除三重三兄弟各";
+        String command = prefix + "10.";
+        List<LotteryBettingService.ParsedBet> expected = service.parse(
+                "千1473690十0123456789个0123456789三定取十个合1479360除三重三兄弟各10", odds);
+
+        assertThat(service.parseCommands(command, odds)).singleElement().satisfies(parsed -> {
+            assertThat(parsed.content()).isEqualTo(command);
+            assertThat(parsed.items()).hasSize(461).containsExactlyElementsOf(expected);
+        });
+        assertThat(service.parse(prefix + "10", odds)).containsExactlyElementsOf(expected);
+        assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+        assertThatThrownBy(() -> service.parse(prefix + "10.2.", odds)).hasMessageContaining("无法识别");
+        String duplicated = prefix + "10." + prefix + "11";
+        assertThatThrownBy(() -> service.parseRoomCommands(duplicated, odds, bet -> true)).hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parsePreview(prefix + "10" + prefix + "11", odds))
+                .hasMessageContaining("无法识别");
+        assertThat(service.parse(prefix + "10.\n" + prefix + "10.", odds)).hasSize(922);
+    }
+
+    @Test
+    void acceptsScopedSiblingAliasAfterReversePositionAndPairBases() {
+        Map<String, Integer> commands = Map.of(
+                "122344556789倒四定取兄弟除三重除四重各0.1", 3294,
+                "1234567890千百十除三重取兄弟各1", 480,
+                "千1473690四定取十个合1473690两数合378取兄弟各0.1", 3234,
+                "三定配023945配056718千百合123459678千百十合12345678两数合0246除三重取兄弟值5值22各0.1", 220,
+                "配0134配5689四定取千百十个合0123456789两数合0246三数合234567含345678取兄弟取对数各0.1", 3072);
+
+        commands.forEach((command, count) -> {
+            var room = service.parseRoomCommands(command, odds, bet -> true);
+            assertThat(room.rejected()).isEmpty();
+            assertThat(room.accepted()).singleElement().satisfies(parsed -> {
+                assertThat(parsed.content()).isEqualTo(command);
+                assertThat(parsed.items()).hasSize(count).containsExactlyElementsOf(
+                        service.parse(command.replace("取兄弟", "取两兄弟"), odds));
+            });
+        });
+    }
+
+    @Test
+    void keepsLegacyPairExclusionsAndOriginalReceiptText() {
+        String closingPair = "123405配567489配除值18除两双重除三重除四兄弟两数合0258三数合01789"
+                + "含245680除双单双双除对数19除三兄弟2除0千各0.1";
+        String fourFixed = "四定012945678千123450789百配123460配0345679千百合123456789"
+                + "千百十合023456789千百十个合21345678两数合0246三数合3579除三重除大大大小除对数468取对数各0.1";
+        Map<String, List<LotteryBettingService.ParsedBet>> cases = Map.of(
+                closingPair, service.parse(closingPair.replace("除三兄弟2除0千", "除三兄弟除0千"), odds),
+                fourFixed, service.parse(fourFixed.replace("除对数468取对数", "除对数468"), odds));
+        assertThat(cases.get(closingPair)).hasSize(4_658);
+        assertThat(cases.get(fourFixed)).hasSize(3_946);
+
+        cases.forEach((command, expected) -> {
+            var room = service.parseRoomCommands(command, odds, bet -> true);
+            assertThat(room.rejected()).isEmpty();
+            assertThat(room.accepted()).singleElement().satisfies(parsed -> {
+                assertThat(parsed.content()).isEqualTo(command);
+                assertThat(parsed.items()).containsExactlyElementsOf(expected);
+            });
+            assertThat(service.completeCommandsForReceipt(command)).isEqualTo(command);
+            assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+        });
+    }
+
+    @Test
+    void previewsOnlyAcceptedCommandsWhenTrailingReverseIsMissingItsAmount() {
+        String valid = "1234560全倒各1";
+        String incomplete = "3457689全倒各";
+        String command = valid + "\n" + incomplete;
+        List<LotteryBettingService.ParsedBet> expected = service.parse(valid, odds);
+        assertThat(expected).hasSize(840);
+
+        var room = service.parseRoomCommands(command, odds, bet -> true);
+        assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content).containsExactly(valid);
+        assertThat(room.rejected()).extracting(LotteryBettingService.RejectedCommand::content).containsExactly(incomplete);
+        assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+        assertThatThrownBy(() -> service.parsePreview(incomplete, odds)).hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void rejectsMalformedFixedSyntaxWithoutDroppingOtherRoomCommands() {
+        String fourFixedFilters = "配123460配0345679千百合123456789千百十合023456789"
+                + "千百十个合013456789二数合0246三数合0123456除三重除大小小小除对数468各0.2";
+        List<String> invalid = List.of(
+                "千1473690四定定取十个合1473690除三重三兄弟各0.1",
+                "千1473690个三定取十个合1473690除三重三兄弟各14.7",
+                "三定配023945配056718千百合123459678千百十合12345678两数合0246三数合0123456除三重除双双重除三兄弟值5值22各0.1",
+                "三定配023945配056718千百合123459678千百十合12345678两数合0246除三重除双双重除三兄弟值5值22各0.1",
+                "三定千百十除三重除三兄弟各1",
+                "445522千百十个各1",
+                "四定千012345678" + fourFixedFilters,
+                "千1470369十个合1470369除三重除三兄弟各3",
+                "1470369千十个合1470369除三重除三兄弟各3",
+                "千百十尾合712345689千百十合017345689百十个合1234567890二数合0258三数合56789除对数27取值10-28除15值四定各0.1");
+        for (String command : invalid) {
+            assertThatThrownBy(() -> service.parseRoomCommands(command, odds, bet -> true)).hasMessageContaining("无法识别");
+            assertThatThrownBy(() -> service.parsePreview(command, odds)).hasMessageContaining("无法识别");
+        }
+
+        String valid = "1234各0.1";
+        var mixed = service.parseRoomCommands(valid + "\n" + String.join("\n", invalid) + "\n" + valid, odds, bet -> true);
+        assertThat(mixed.accepted()).extracting(LotteryBettingService.ParsedCommand::content).containsExactly(valid, valid);
+        assertThat(mixed.rejected()).extracting(LotteryBettingService.RejectedCommand::content).containsExactlyElementsOf(invalid);
+        assertThat(service.parse("四定012345678千" + fourFixedFilters, odds)).hasSize(5_617);
+        assertThat(service.parse("千1473690三定取十个合1473690除三重三兄弟各0.1", odds)).hasSize(461);
+        assertThat(service.parse("445522倒四定各1", odds)).isNotEmpty();
+    }
+
+    @Test
+    void acceptsSiblingAliasForFilterOnlyFourFixedWithPositionSums() {
+        String command = "千百合123456789千百十合023456789千百十个合013456789两数合0246"
+                + "三数合0123456除三重除大大小小除对数468取兄弟各0.1";
+        List<LotteryBettingService.ParsedBet> expected = service.parse(
+                "四定" + command.replace("取兄弟", "取两兄弟"), odds);
+
+        var room = service.parseRoomCommands(command, odds, bet -> true);
+        assertThat(room.rejected()).isEmpty();
+        assertThat(room.accepted()).singleElement().satisfies(parsed -> {
+            assertThat(parsed.content()).isEqualTo(command);
+            assertThat(parsed.items()).hasSize(4694).containsExactlyElementsOf(expected);
+        });
+        assertThat(service.completeCommandsForReceipt(command)).isEqualTo(command);
+        assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void infersFourFixedForLeadingPairPoolsWithFourPositionEvidence() {
+        String pair = "配123460配0345679";
+        String filters = "千百合123456789千百十合023456789千百十个合013456789两数合0246"
+                + "三数合0123456除三重除大大小小除对数468取兄弟各0.1";
+        assertThat(service.parse(pair + filters, odds)).hasSize(4566)
+                .containsExactlyElementsOf(service.parse(pair + "四定" + filters.replace("取兄弟", "取两兄弟"), odds));
+
+        String excludePair = "除配2配2";
+        String excludeFilters = "两数合1470三数合723456取百个合329567840取百十个合817246309取十个合14756807293"
+                + "除百9除对数250除大双单小含123456除小双双单各0.1";
+        List<LotteryBettingService.ParsedBet> expected = service.parse(excludePair + "四定" + excludeFilters, odds);
+        assertThat(service.parse(excludePair + excludeFilters, odds)).hasSize(5150)
+                .containsExactlyElementsOf(expected);
+        assertThat(service.parsePreview(excludePair + excludeFilters, odds))
+                .containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void acceptsSpacedPositionCodeReverseCurrentAndExcludedNumberSum() {
+        assertThat(service.parse("X58 X各300", odds)).containsExactlyElementsOf(service.parse("X58X各300", odds));
+        assertThat(service.parse("969 X各100", odds)).containsExactlyElementsOf(service.parse("969X各100", odds));
+        assertThat(service.parse("1257倒三现各100", odds)).hasSize(4)
+                .containsExactlyElementsOf(service.parse("1257三现各100", odds));
+
+        String filters = "除值18除两数合0258三数合01789含245680除双单双双除对数19除小小大小取两兄弟各0.1";
+        assertThat(service.parse(filters, odds)).hasSize(170)
+                .containsExactlyElementsOf(service.parse("四定" + filters, odds));
+    }
+
+    @Test
+    void expandsGroupedReverseSuffixesAndSharesOnlyFourDigitSlashAmounts() {
+        String filteredSuffix = "倒四定除两双重除三重除三兄弟各0.5";
+        Map<String, List<String>> cases = Map.of(
+                "0078，0778，0788倒四定各1.2",
+                List.of("0078倒四定各1.2", "0778倒四定各1.2", "0788倒四定各1.2"),
+                "11223344\n0066779988" + filteredSuffix,
+                List.of("11223344" + filteredSuffix, "0066779988" + filteredSuffix),
+                "1688\n1688/30", List.of("1688各30", "1688/30"),
+                "9994\n9449\n4999/30", List.of("9994各30", "9449各30", "4999/30"));
+
+        cases.forEach((command, expanded) -> {
+            List<LotteryBettingService.ParsedBet> expected = expanded.stream()
+                    .flatMap(item -> service.parse(item, odds).stream()).toList();
+            var room = service.parseRoomCommands(command, odds, bet -> true);
+            assertThat(room.rejected()).isEmpty();
+            assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content)
+                    .containsExactlyElementsOf(expanded);
+            assertThat(room.accepted().stream().flatMap(item -> item.items().stream()).toList())
+                    .containsExactlyElementsOf(expected);
+            assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(expected);
+            assertThat(service.completeCommandsForReceipt(command)).isEqualTo(String.join("\n", expanded));
+        });
+    }
+
+    @Test
+    void rejectsZeroPaddedImplicitFullReverseAmountAndKeepsValidSiblingCommands() {
+        String invalid = "1234560全倒各02";
+        String valid = "1237890全倒各2\n3456789全倒各2";
+        String command = invalid + "\n" + valid;
+        var room = service.parseRoomCommands(command, odds, bet -> true);
+
+        assertThat(room.rejected()).extracting(LotteryBettingService.RejectedCommand::content)
+                .containsExactly(invalid);
+        assertThat(room.accepted().stream().mapToInt(item -> item.items().size()).sum()).isEqualTo(1680);
+        assertThat(service.parsePreview(command, odds))
+                .containsExactlyElementsOf(service.parse(valid, odds));
+        assertThatThrownBy(() -> service.parse(invalid, odds)).hasMessageContaining("无法识别");
+        assertThat(service.parse("01234全倒各0.2", odds)).hasSize(120);
+        assertThat(service.parse("四定取两兄弟取对数各01", odds)).hasSize(3480);
+    }
+
+    @Test
     void matchesReferenceCountsForCompoundContainsAndBrotherFilters() {
         String content = "四定两数合127三数合3456千百十个合1234567890除含7取两兄弟除三兄弟各0.1"
                 + "四定两数合127三数合3456千百十个合1234567890除含3取两兄弟除三兄弟各0.1"
