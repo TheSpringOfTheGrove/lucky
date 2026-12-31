@@ -49,6 +49,9 @@ public class LotteryBettingService {
             Pattern.compile("^(四(?:字)?定(?:位)?)?" + FOUR_FIXED_POSITION_AND_ROTATION_POOLS
                     + "(?![0-9配]|五位二定|[一二三四](?:字)?[定现])");
     private static final Pattern FOUR_POSITION_SUM = Pattern.compile("([头千百十尾个]{4})合[0-9]+");
+    private static final Pattern LEADING_NUMBER_SUM_FILTER = Pattern.compile("^(?:两|二|三)数合[0-9]+");
+    private static final Pattern FOUR_POSITION_ATTRIBUTE_FILTER =
+            Pattern.compile("(?:取|除)[大小单双X]{4}(?![大小单双X重])");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -732,13 +735,20 @@ public class LotteryBettingService {
         DocBase direct = parseDocumentDirectBase(expression);
         if (direct != null) return direct;
 
-        // A value-filter chain with a four-slot attribute pattern implies 四定位.
-        if (Pattern.compile("^(?:取|除)?值(?:范围)?[0-9]+").matcher(expression).find()
-                && Pattern.compile("(?:取|除)[大小单双X]{4}(?![大小单双X重])").matcher(expression).find()
-                && validateDocumentFilters(expression)) {
+        // The four-slot attribute pattern supplies the omitted play for these filter-only commands.
+        if (isImplicitFourFixedNumberSum(expression)
+                || (Pattern.compile("^(?:取|除)?值(?:范围)?[0-9]+").matcher(expression).find()
+                && FOUR_POSITION_ATTRIBUTE_FILTER.matcher(expression).find()
+                && validateDocumentFilters(expression))) {
             return new DocBase(fullFixedSpace(4), "四定位", "regex4d", 0);
         }
         return null;
+    }
+
+    private boolean isImplicitFourFixedNumberSum(String expression) {
+        return LEADING_NUMBER_SUM_FILTER.matcher(expression).find()
+                && FOUR_POSITION_ATTRIBUTE_FILTER.matcher(expression).find()
+                && validateDocumentFilters(expression);
     }
 
     private DocBase parseDocumentDirectBase(String expression) {
@@ -2466,7 +2476,9 @@ public class LotteryBettingService {
                     + implicitLeadingPairedFour.group(2);
         }
         normalized = normalizeMixedFourFixedMode(normalized);
-        if (normalized.contains("取兄弟") && (MIXED_FOUR_FIXED.matcher(normalized).find() || Pattern.compile(
+        if (normalized.contains("取兄弟") && (MIXED_FOUR_FIXED.matcher(normalized).find()
+                || isImplicitFourFixedNumberSum(TRAILING_COMMAND_AMOUNT.matcher(normalized).replaceFirst(""))
+                || Pattern.compile(
                         "^(?:除配[0-9]+配[0-9]+四(?:字)?定(?:位)?"
                                 + "|四(?:字)?定(?:位)?(?:(?:取|除)?配[0-9]+(?:配[0-9]+){1,3})?"
                                 + "(?:取|除)?[头千百十尾个]{2,4}合[0-9]+)")
