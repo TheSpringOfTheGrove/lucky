@@ -1307,6 +1307,35 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void supportsFourFixedWithPositionAndPairPoolsWhenModeIsLeadingOrImplied() {
+        String pools = "012945678千123450789百配123460配0345679";
+        String filters = "千百合123456789千百十合023456789千百十个合013456789"
+                + "两数合0246三数合0123456除三重除大大大小除对数468";
+        List<LotteryBettingService.ParsedBet> expected = service.parse(
+                pools + "四定" + filters + "取两兄弟各0.1", odds);
+        for (String mode : List.of("四定", "")) {
+            String command = mode + pools + filters + "取兄弟各0.1";
+
+            var result = service.parseRoomCommands(command, odds, bet -> true);
+            assertThat(result.rejected()).isEmpty();
+            assertThat(result.accepted()).singleElement().satisfies(parsed -> {
+                assertThat(parsed.content()).isEqualTo(command);
+                assertThat(parsed.items()).hasSize(3_721).containsExactlyElementsOf(expected)
+                        .allSatisfy(item -> {
+                            assertThat(item.play()).isEqualTo("四定位");
+                            assertThat(item.amount()).isEqualByComparingTo("0.1");
+                        });
+                assertThat(service.previewQuickPickInput(command).items()).isEqualTo(quickPickSelections(parsed.items()));
+            });
+        }
+        assertThatThrownBy(() -> service.parse(
+                pools + filters.replace("千百十个合013456789", "") + "取兄弟各0.1", odds))
+                .hasMessageContaining("无法识别");
+        assertThatThrownBy(() -> service.parse("四定" + pools + "四定" + filters + "取两兄弟各0.2", odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
     void roomKeepsTheValidHalfOfTheReportedCombinedCommand() {
         String filters = "千百十个合123456980百十个合123458096千个合123456789两数合2340三数合05678"
                 + "除小小大单取值5-29";
