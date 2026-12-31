@@ -1881,6 +1881,26 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void infersFourFixedFromNumberSumAndFourPositionAttributeFilters() {
+        String command = "两数合0246三数合0123456除三重除大大大小除对数468取兄弟各0.1";
+        String explicit = "四定" + command.replace("取兄弟", "取两兄弟");
+        var room = service.parseRoomCommands(command, odds, bet -> true);
+
+        assertThat(room.rejected()).isEmpty();
+        assertThat(room.accepted()).singleElement().satisfies(parsed -> {
+            assertThat(parsed.content()).isEqualTo(command);
+            assertThat(parsed.items()).hasSize(6_363)
+                    .containsExactlyElementsOf(service.parse(explicit, odds))
+                    .allSatisfy(item -> assertThat(item.play()).isEqualTo("四定位"));
+            assertThat(parsed.items().stream().map(LotteryBettingService.ParsedBet::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("636.3");
+            assertThat(service.parsePreview(command, odds)).containsExactlyElementsOf(parsed.items());
+        });
+        assertThatThrownBy(() -> service.parse(command.replace("除大大大小", ""), odds))
+                .hasMessageContaining("无法识别");
+    }
+
+    @Test
     void matchesReferenceCountsForCompoundContainsAndBrotherFilters() {
         String content = "四定两数合127三数合3456千百十个合1234567890除含7取两兄弟除三兄弟各0.1"
                 + "四定两数合127三数合3456千百十个合1234567890除含3取两兄弟除三兄弟各0.1"
