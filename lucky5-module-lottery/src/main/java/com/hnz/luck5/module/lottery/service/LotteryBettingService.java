@@ -41,6 +41,14 @@ public class LotteryBettingService {
             "^[一二三四]定除(?:头|千|百|十|尾|个|五)+含[0-9]+");
     private static final Pattern UNPOSITIONED_WALK = Pattern.compile("^[0-9]+走([0-9]+)[二三四]定");
     private static final Pattern COPIED_DIGIT_POOL = Pattern.compile("([0-9]{2,10}?)\\1+");
+    private static final String FOUR_FIXED_POSITION_AND_ROTATION_POOLS =
+            "((?:[0-9]+[头千百十尾个]){1,3}|(?:[头千百十尾个][0-9]+){1,3})(取|除)?配([0-9]+(?:配[0-9]+)+)";
+    private static final Pattern MIXED_FOUR_FIXED =
+            Pattern.compile("^" + FOUR_FIXED_POSITION_AND_ROTATION_POOLS + "四定");
+    private static final Pattern MIXED_FOUR_FIXED_WITH_LEADING_OR_OMITTED_MODE =
+            Pattern.compile("^(四(?:字)?定(?:位)?)?" + FOUR_FIXED_POSITION_AND_ROTATION_POOLS
+                    + "(?![0-9配]|五位二定|[一二三四](?:字)?[定现])");
+    private static final Pattern FOUR_POSITION_SUM = Pattern.compile("([头千百十尾个]{4})合[0-9]+");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
     // Amounts are reluctant only when another complete amount-ended command follows. This keeps a
@@ -57,7 +65,7 @@ public class LotteryBettingService {
             "(?<=[0-9])((?:全)?倒)([1-4])(?=(?:字)?定)");
     private static final Pattern SHARED_REVERSE_FIXED_CLAUSE = Pattern.compile(
             "\\G([0-9]+" + EXPLICIT_REVERSE_FIXED_MODE + ")[，,、；;\\s]*");
-    private static final Pattern SHARED_REVERSE_AMOUNT = Pattern.compile("(?:各|=)" + AMOUNT_VALUE_PATTERN + "$");
+    private static final Pattern TRAILING_COMMAND_AMOUNT = Pattern.compile("(?:各|=)" + AMOUNT_VALUE_PATTERN + "$");
     private static final Pattern INHERITED_MULTILINE_SUFFIX = Pattern.compile(
             "^[0-9]+((?:上奖四(?:字)?定|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
                     + AMOUNT_VALUE_PATTERN + ")$");
@@ -2110,12 +2118,7 @@ public class LotteryBettingService {
     }
 
     private MixedPositionRotatedFixed extractMixedPositionRotatedFixed(String expression) {
-        String suffixPositionDeclarations = "(?:[0-9]+[头千百十尾个]){1,3}";
-        String prefixPositionDeclarations = "(?:[头千百十尾个][0-9]+){1,3}";
-        Matcher matcher = Pattern.compile("^((?:" + suffixPositionDeclarations + "|"
-                        + prefixPositionDeclarations + "))(取|除)?配"
-                        + "([0-9]+(?:配[0-9]+)+)四定")
-                .matcher(expression);
+        Matcher matcher = MIXED_FOUR_FIXED.matcher(expression);
         if (!matcher.find()) return null;
 
         Map<Integer, Set<Character>> positionGroups = extractPositionGroups(matcher.group(1));
@@ -2299,7 +2302,7 @@ public class LotteryBettingService {
 
     private List<String> splitSharedReverseFixedAmount(String value) {
         if (value.indexOf('倒') == value.lastIndexOf('倒')) return List.of(value);
-        Matcher amount = SHARED_REVERSE_AMOUNT.matcher(value);
+        Matcher amount = TRAILING_COMMAND_AMOUNT.matcher(value);
         if (!amount.find()) return List.of(value);
 
         // Each clause declares its own rotation size and inherits only the final unit amount.
@@ -2459,17 +2462,35 @@ public class LotteryBettingService {
             normalized = "取" + implicitLeadingPairedFour.group(1) + "四定"
                     + implicitLeadingPairedFour.group(2);
         }
-        if (normalized.contains("取兄弟") && Pattern.compile(
+        normalized = normalizeMixedFourFixedMode(normalized);
+        if (normalized.contains("取兄弟") && (MIXED_FOUR_FIXED.matcher(normalized).find() || Pattern.compile(
                         "^(?:除配[0-9]+配[0-9]+四(?:字)?定(?:位)?"
                                 + "|四(?:字)?定(?:位)?(?:(?:取|除)?配[0-9]+(?:配[0-9]+){1,3})?"
                                 + "(?:取|除)?[头千百十尾个]{2,4}合[0-9]+)")
-                .matcher(normalized).find()) {
+                .matcher(normalized).find())) {
             normalized = normalized.replace("取兄弟", "取两兄弟");
         }
         // A leading sibling filter may precede the position pools of a 四定 command.
         normalized = normalized.replaceFirst(
                 "^(取|除)兄弟(?=(?:含[0-9]+)?[头千百十尾个][0-9]+.*四(?:字)?定)", "$1两兄弟");
         return normalized;
+    }
+
+    private String normalizeMixedFourFixedMode(String expression) {
+        Matcher mixed = MIXED_FOUR_FIXED_WITH_LEADING_OR_OMITTED_MODE.matcher(expression);
+        if (!mixed.find()) return expression;
+
+        String tail = expression.substring(mixed.end());
+        if (mixed.group(1) == null) {
+            // A sum over all four positions supplies the omitted mode.
+            String filters = TRAILING_COMMAND_AMOUNT.matcher(tail).replaceFirst("");
+            boolean hasFourPositionSum = FOUR_POSITION_SUM.matcher(filters).results()
+                    .anyMatch(sum -> positionIndexes(sum.group(1)).size() == 4);
+            if (!hasFourPositionSum || !validateDocumentFilters(filters.replace('头', '千').replace('尾', '个'))) {
+                return expression;
+            }
+        }
+        return expression.substring(mixed.start(2), mixed.end()) + "四定" + tail;
     }
 
     private String normalizeHyphenatedOppositePairs(String value) {
