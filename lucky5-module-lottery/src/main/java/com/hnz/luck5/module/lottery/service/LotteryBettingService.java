@@ -86,6 +86,7 @@ public class LotteryBettingService {
                     + "|(?:取)?配[0-9]+(?:配[0-9]+){1,3}四(?:字)?定(?:位)?"
                     + "|三(?:字)?定(?:位)?配[0-9]+(?:配[0-9]+){1,2}"
                     + "|(?:[千百十个][0-9]+)+四(?:字)?定(?:位)?(?=(?:取|除)?[千百十个]{2,4}合)"
+                    + "|千百十个[0-9]+(?=(?:取|除)?[千百十个]{2,4}合)"
                     + "|[0-9]+(?:千百十)(?![千百十个五]))");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
@@ -105,7 +106,7 @@ public class LotteryBettingService {
             "\\G([0-9]+" + EXPLICIT_REVERSE_FIXED_MODE + ")[，,、；;\\s]*");
     private static final Pattern TRAILING_COMMAND_AMOUNT = Pattern.compile("(?:各|=)" + AMOUNT_VALUE_PATTERN + "$");
     private static final Pattern INHERITED_MULTILINE_SUFFIX = Pattern.compile(
-            "^[0-9]+((?:上奖四(?:字)?定|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
+            "^[0-9]+((?:上奖四(?:字)?定|[二三四](?:字)?现|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
                     + AMOUNT_VALUE_PATTERN + ")$");
     private static final Pattern INHERITED_REVERSE_SUFFIX = Pattern.compile(
             "^[0-9]+(" + EXPLICIT_REVERSE_FIXED_MODE + "|(?:全)?倒)(.*?)([各=]"
@@ -2432,7 +2433,7 @@ public class LotteryBettingService {
     }
 
     /**
-     * Digit-only lines inherit the final line's 上奖四定 or reverse mode and unit amount.
+     * Digit-only lines inherit the final line's 上奖四定, 字现, or reverse mode and unit amount.
      * Each expanded line is parsed independently, including any overlapping selections.
      */
     private List<String> splitInheritedMultilineCommands(String value) {
@@ -2630,7 +2631,11 @@ public class LotteryBettingService {
     private boolean supportsSiblingAliasWithBase(String expression) {
         String command = normalizedDocumentFilterText(expression);
         Matcher base = SIBLING_ALIAS_WITH_BASE.matcher(command);
-        if (base.find()) return validateDocumentFilters(command.substring(base.end()));
+        if (base.find()) {
+            // Treat 取两数合 as a positive sum when checking the alias. Keep the explicit action in the command.
+            String filters = command.substring(base.end()).replaceAll("取(?=(?:两|二)数合[0-9]+)", "");
+            return validateDocumentFilters(filters);
+        }
 
         // A filter-only command beginning with a position sum can omit 四定 when a sum uses all four positions.
         return EXPLICIT_POSITION_SUM_START.matcher(command).find()
