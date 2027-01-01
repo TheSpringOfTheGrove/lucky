@@ -50,6 +50,7 @@ public class LotteryBettingService {
                     + "(?![0-9配]|五位二定|[一二三四](?:字)?[定现])");
     private static final Pattern FOUR_POSITION_SUM = Pattern.compile("([头千百十尾个]{4})合[0-9]+");
     private static final Pattern LEADING_NUMBER_SUM_FILTER = Pattern.compile("^(?:两|二|三)数合[0-9]+");
+    private static final Pattern MALFORMED_NUMBER_FILTER = Pattern.compile("[两二三四]数[0-9]|(?<!排)除[0-9]+含");
     private static final Pattern FOUR_POSITION_ATTRIBUTE_FILTER =
             Pattern.compile("(?:取|除)[大小单双X]{4}(?![大小单双X重])");
     private static final Pattern SHARED_FOUR_POSITION_POOL_WITH_SUM =
@@ -473,6 +474,10 @@ public class LotteryBettingService {
     }
 
     private void validateQuickTranslationStructure(String content) {
+        // Reject malformed filters before fallback while preserving separate 排除 and 含 clauses.
+        if (MALFORMED_NUMBER_FILTER.matcher(content).find()) {
+            throw exception(BET_CONTENT_INVALID);
+        }
         if (content.matches("^[0-9]{1,4}各0[0-9]+$")) {
             throw exception(BET_CONTENT_INVALID);
         }

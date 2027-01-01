@@ -27,6 +27,7 @@ import logo from '@/assets/imgs/logo.png'
 import robotAvatar from '@/assets/lottery/robot-avatar.png'
 import scratchButton from '@/assets/lottery/scratch-button-chenguanxi.png'
 import { useRoomChatViewport } from './useRoomChatViewport'
+import { useRoomDrawSound } from './useRoomDrawSound'
 
 type ChatKind = 'member' | 'other' | 'robot'
 type ChatType = 'text' | 'transition' | 'order' | 'amount' | 'balance' | 'draw'
@@ -246,6 +247,14 @@ const displayedDraws = computed(() => {
   return [candidate, ...draws.filter((draw) => draw.period !== candidate.period)]
 })
 const latestDraw = computed(() => displayedDraws.value[0] || null)
+const audibleDrawPeriod = computed(() => {
+  const draw = latestDraw.value
+  return draw && draw.valid !== false && draw.numbers.length === 5 && draw.numbers.join('') !== '00000'
+    ? draw.period
+    : ''
+})
+useRoomDrawSound(chatReady, audibleDrawPeriod)
+
 const scratchPreviousResultPeriod = computed(() => {
   const pendingPeriod = scratchPendingPeriod.value
   if (!pendingPeriod) return latestDraw.value?.period || session.value?.issue.currentPeriod || ''

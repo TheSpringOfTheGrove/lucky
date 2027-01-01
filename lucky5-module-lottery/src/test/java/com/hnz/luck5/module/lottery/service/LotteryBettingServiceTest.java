@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_CONTENT_INVALID;
 import static com.hnz.luck5.module.lottery.enums.ErrorCodeConstants.BET_LIMIT_INVALID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -1924,6 +1925,56 @@ class LotteryBettingServiceTest {
         });
         assertThatThrownBy(() -> service.parse(command.replace("除大大大小", ""), odds))
                 .hasMessageContaining("无法识别");
+    }
+
+    @Test
+    void rejectsNumberSumWithoutHeAndContainsExclusionInTheWrongOrder() {
+        List<String> invalidCommands = List.of(
+                "四定千百合923804567两数127三数合3546千百十个合369472580含13963476"
+                        + "除对数12除两双重三重四重取兄弟除大单单单各0.7",
+                "除配3配3四定千百合923804567两数合3三数合3546千百十个合369472580除1含"
+                        + "除对数12除两双重三重四重取兄弟除大单单单各0.7",
+                "除配3配3四定千百合923804567两数356三数合3546千百十个合369472580除含1"
+                        + "除对数12除两双重三重四重取兄弟除大单单单各0.7");
+
+        for (String command : invalidCommands) {
+            assertThatThrownBy(() -> service.parseRoomCommands(command, odds, bet -> true))
+                    .isInstanceOfSatisfying(ServiceException.class,
+                            error -> assertThat(error.getCode()).isEqualTo(BET_CONTENT_INVALID.getCode()));
+            assertThatThrownBy(() -> service.parsePreview(command, odds))
+                    .isInstanceOfSatisfying(ServiceException.class,
+                            error -> assertThat(error.getCode()).isEqualTo(BET_CONTENT_INVALID.getCode()));
+        }
+    }
+
+    @Test
+    void countsOnlyTheValidFourFixedCommandWhenCombinedWithMalformedExclusion() {
+        String base = "四定两数合356三数合3456千百十个合1234567890";
+        String valid = base + "含3568取两兄弟除四兄弟各0.5";
+        String invalid = base + "除1含除四兄弟各0.5";
+
+        for (String separator : List.of("\n", "\\\n", "，", "")) {
+            var room = service.parseRoomCommands(valid + separator + invalid, odds, bet -> true);
+            assertThat(room.rejected()).singleElement().satisfies(rejected -> {
+                assertThat(rejected.content()).isEqualTo(invalid);
+                assertThat(rejected.error().getCode()).isEqualTo(BET_CONTENT_INVALID.getCode());
+            });
+            assertThat(room.accepted()).singleElement().satisfies(accepted -> {
+                assertThat(accepted.content()).isEqualTo(valid);
+                assertThat(accepted.items()).hasSize(5_040);
+                assertThat(accepted.items().stream().map(LotteryBettingService.ParsedBet::amount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("2520.00");
+            });
+        }
+
+        assertThat(service.parsePreview(base + "除含1除四兄弟各0.5", odds)).hasSize(4_829);
+    }
+
+    @Test
+    void keepsContainsFilterAfterAnIndependentDigitExclusion() {
+        String shorthand = "四定排4含369取两兄弟除双重三兄弟各0.1";
+        assertThat(service.parse(shorthand, odds)).hasSize(1_560)
+                .containsExactlyElementsOf(service.parse(shorthand.replace("排4", "排除4"), odds));
     }
 
     @Test
