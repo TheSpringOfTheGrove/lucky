@@ -19,7 +19,7 @@ import {
 import ScratchCard from './components/ScratchCard.vue'
 import QuickPickDialog from './components/QuickPickDialog.vue'
 import MartingaleDialog from './components/MartingaleDialog.vue'
-import { cancelFailureText, normalizeRoomReply, resolveDragonTiger, roomAmountRecordPresentation, roomReplyTemplates } from './replyTemplates'
+import { cancelFailureText, normalizeRoomReply, payoutReceiptParts, resolveDragonTiger, roomAmountRecordPresentation, roomReplyTemplates } from './replyTemplates'
 import { lotteryPlayerAvatarSrc } from '../utils/playerAvatar'
 import { receiptAction as parseReceiptAction, receiptText } from '../utils/receipt'
 import CancelSuccessReceipt from '../messages/CancelSuccessReceipt.vue'
@@ -30,7 +30,7 @@ import { useRoomChatViewport } from './useRoomChatViewport'
 import { useRoomDrawSound } from './useRoomDrawSound'
 
 type ChatKind = 'member' | 'other' | 'robot'
-type ChatType = 'text' | 'transition' | 'order' | 'amount' | 'balance' | 'draw'
+type ChatType = 'text' | 'transition' | 'order' | 'amount' | 'balance' | 'draw' | 'payout'
 
 const ROBOT_DISPLAY_NAME = '机器人'
 const SCRATCH_COUNTDOWN_COMPENSATION_SECONDS = 5
@@ -517,10 +517,11 @@ const chatMessages = computed<ChatItem[]>(() => {
           : ['SETTLEMENT', 'CANCEL_SUCCESS'].includes(message.commandType)
             ? 2
             : 1
+      const isPayout = message.commandType === 'SETTLEMENT' || message.commandType === 'PAYOUT_SUMMARY'
       messages.push({
         id: `robot-message-${message.id}`,
         kind: 'robot',
-        type: order ? 'order' : message.commandType === 'BALANCE' ? 'balance' : 'text',
+        type: isPayout ? 'payout' : order ? 'order' : message.commandType === 'BALANCE' ? 'balance' : 'text',
         content: order
           ? formatRobotReply(message.reply || '下注成功')
           : formatRobotReply(
@@ -1488,6 +1489,11 @@ onBeforeUnmount(() => {
                   <div class="room-balance-value">{{ message.content.slice(message.content.lastIndexOf('\n') + 1) }}</div>
                 </div>
 
+                <pre v-else-if="message.type === 'payout'" class="payout-receipt"><template
+                  v-for="(part, index) in payoutReceiptParts(message.content)"
+                  :key="index"
+                >{{ part.text }}<span v-if="part.current" class="payout-current-suffix">现</span></template></pre>
+
                 <template v-else-if="message.type === 'order' && message.order">
                   <CancelSuccessReceipt
                     v-if="message.receiptAction === 'canceled'"
@@ -2295,6 +2301,10 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
   font-family: 'Times New Roman', SimSun, '宋体', serif;
   font-weight: 400;
+}
+
+.payout-current-suffix {
+  color: var(--el-color-danger);
 }
 
 @media (width >= 900px) {

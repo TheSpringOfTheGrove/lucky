@@ -25,6 +25,12 @@ export const normalizeRoomReply = (value: string) => value
   .replace(/(^|\n)(加分|减分)[ \t]*[：:]?[ \t]*(\d+(?:\.\d+)?)/g, '$1$2：$3')
   .replace(/(^|\n)(?:现在|目前)[ \t]*[：:][ \t]*/g, '$1目前：')
 
+export const payoutReceiptParts = (value: string) =>
+  value.split(/(^[0-9]{2,4}现)(?=[，,][ \t]*套数)/m).map((text, index) => {
+    const current = index % 2 === 1
+    return { text: current ? text.slice(0, -1) : text, current }
+  })
+
 export const cancelFailureText = (reason?: string) => {
   const detail = (reason || '当前订单不能退码')
     .trim()

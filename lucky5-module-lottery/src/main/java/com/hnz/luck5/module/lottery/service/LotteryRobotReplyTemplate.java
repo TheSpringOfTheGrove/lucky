@@ -353,6 +353,14 @@ public class LotteryRobotReplyTemplate {
         return "@" + memberName + "\n开奖数据异常，当前暂停下注";
     }
 
+    public String settlementWinningLine(String play, String selection, BigDecimal amount, BigDecimal payout) {
+        String displaySelection = selection;
+        if (play != null && play.endsWith("字现")) {
+            displaySelection = selection.replace("X", "").replace("x", "").replaceFirst("现$", "") + "现";
+        }
+        return displaySelection + "，套数" + number(amount) + "，房费" + number(payout);
+    }
+
     public String settlement(String memberName, List<String> winningLines, BigDecimal memberPayout,
                              BigDecimal currentBalance) {
         return "【" + memberName + "】入住：\n" + String.join("\n", winningLines)

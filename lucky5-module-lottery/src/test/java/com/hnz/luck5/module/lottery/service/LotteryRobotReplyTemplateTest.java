@@ -225,6 +225,24 @@ class LotteryRobotReplyTemplateTest {
     }
 
     @Test
+    void shouldMarkCurrentNumbersInPayoutsAndPreservePositionPlaceholders() {
+        BigDecimal amount = BigDecimal.ONE;
+        BigDecimal payout = BigDecimal.valueOf(9);
+        List<String> lines = List.of(
+                template.settlementWinningLine("二字现", "05XX", amount, payout),
+                template.settlementWinningLine("三字现", "04x7", amount, payout),
+                template.settlementWinningLine("四字现", "4567", amount, payout),
+                template.settlementWinningLine("二定位", "05XX", amount, payout),
+                template.settlementWinningLine("四定位", "4567", amount, payout),
+                template.settlementWinningLine("五位二定", "XXX57", amount, payout));
+        assertThat(lines).containsExactly(
+                "05现，套数1，房费9", "047现，套数1，房费9", "4567现，套数1，房费9",
+                "05XX，套数1，房费9", "4567，套数1，房费9", "XXX57，套数1，房费9");
+        assertThat(template.settlementWinningLine("四条", "5555", amount, payout))
+                .isEqualTo("5555，套数1，房费9");
+    }
+
+    @Test
     void shouldFormatBalanceProfitAndPeriodSummaryLikeReferenceRobot() {
         assertThat(template.balance("露露", List.of(
                 new LotteryRobotReplyTemplate.CurrentOrder("20260809194", "654倒二定各10", true),
