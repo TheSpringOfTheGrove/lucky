@@ -2614,7 +2614,7 @@ public class LotteryServiceImpl implements LotteryService {
                         payout = payout.add(itemPayout);
                         if (won) {
                             winningLines.computeIfAbsent(order.getMemberName(), ignored -> new ArrayList<>())
-                                    .add(robotReplyTemplate.settlementWinningLine(compact.selection(), draw.digits(),
+                                    .add(robotReplyTemplate.settlementWinningLine(compact.play(), compact.selection(), draw.digits(),
                                             compact.amount(), itemPayout));
                             winningPayouts.merge(order.getMemberName(), itemPayout, BigDecimal::add);
                             winningMemberIds.put(order.getMemberName(), order.getMemberId());
@@ -2635,7 +2635,7 @@ public class LotteryServiceImpl implements LotteryService {
                 settledItems.add(item);
                 if (won) {
                     winningLines.computeIfAbsent(order.getMemberName(), ignored -> new ArrayList<>())
-                            .add(robotReplyTemplate.settlementWinningLine(item.getSelection(), draw.digits(),
+                            .add(robotReplyTemplate.settlementWinningLine(item.getPlay(), item.getSelection(), draw.digits(),
                                     item.getAmount(), item.getPayout()));
                     winningPayouts.merge(order.getMemberName(), item.getPayout(), BigDecimal::add);
                     winningMemberIds.put(order.getMemberName(), order.getMemberId());

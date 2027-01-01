@@ -2,6 +2,12 @@ const money = (value: number) => Number(value || 0).toFixed(2)
 
 export const cancelSuccessText = 'tui碼成功'
 
+export const payoutReceiptParts = (value: string) =>
+  value.split(/(^[0-9]{2,4}现)(?=[，,][ \t]*套数)/m).map((text, index) => {
+    const current = index % 2 === 1
+    return { text: current ? text.slice(0, -1) : text, current }
+  })
+
 export const cancelFailureText = (reason?: string) => {
   const detail = (reason || '当前订单不能退码')
     .trim()

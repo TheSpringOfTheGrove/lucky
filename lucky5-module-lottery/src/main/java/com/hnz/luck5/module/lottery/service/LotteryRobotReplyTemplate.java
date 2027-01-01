@@ -380,6 +380,15 @@ public class LotteryRobotReplyTemplate {
         return "@" + memberName + "\n开奖数据异常，当前暂停下注";
     }
 
+    String settlementWinningLine(String play, String selection, List<Integer> drawDigits,
+                                 BigDecimal amount, BigDecimal payout) {
+        if (play == null || !play.endsWith("字现")) {
+            return settlementWinningLine(selection, drawDigits, amount, payout);
+        }
+        String displaySelection = selection.replace("X", "").replace("x", "").replaceFirst("现$", "") + "现";
+        return displaySelection + "，套数" + number(amount) + "，房费" + number(payout);
+    }
+
     public String settlement(String memberName, List<String> winningLines, BigDecimal memberPayout,
                              BigDecimal balanceBefore, BigDecimal balanceAfter) {
         return "【" + memberName + "】入住：\n" + String.join("\n", winningLines)

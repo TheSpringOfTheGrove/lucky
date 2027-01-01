@@ -20,6 +20,7 @@ import ScratchCard from './components/ScratchCard.vue'
 import QuickPickDialog from './components/QuickPickDialog.vue'
 import {
   cancelFailureText,
+  payoutReceiptParts,
   resolveDragonTiger,
   roomAmountRecordPresentation,
   roomReplyTemplates,
@@ -35,7 +36,7 @@ import { useRoomChatViewport } from './useRoomChatViewport'
 import { setupRoomPwa } from '@/utils/roomPwa'
 
 type ChatKind = 'member' | 'other' | 'robot'
-type ChatType = 'text' | 'order' | 'amount' | 'draw'
+type ChatType = 'text' | 'order' | 'amount' | 'draw' | 'payout'
 type IssueSequenceRole =
   | 'CLOSED'
   | 'OPEN'
@@ -650,10 +651,11 @@ const chatMessages = computed<ChatItem[]>(() => {
             : pendingTransferReply
               ? 2
               : 1
+      const isPayout = message.commandType === 'SETTLEMENT' || message.commandType === 'PAYOUT_SUMMARY'
       messages.push({
         id: `robot-message-${message.id}`,
         kind: 'robot',
-        type: order ? 'order' : 'text',
+        type: isPayout ? 'payout' : order ? 'order' : 'text',
         content: order
           ? formatRobotReply(message.reply || '下注成功')
           : formatRobotReply(
@@ -1638,6 +1640,11 @@ onBeforeUnmount(() => {
                   />
                 </template>
 
+                <pre v-else-if="message.type === 'payout'" class="payout-receipt"><template
+                  v-for="(part, index) in payoutReceiptParts(message.content)"
+                  :key="index"
+                >{{ part.text }}<span v-if="part.current" class="payout-current-suffix">现</span></template></pre>
+
                 <template v-else-if="message.type === 'order' && message.order">
                   <CancelSuccessReceipt
                     v-if="message.receiptAction === 'canceled'"
@@ -2402,6 +2409,10 @@ onBeforeUnmount(() => {
   word-break: break-word;
   white-space: pre-wrap;
   user-select: text;
+}
+
+.payout-current-suffix {
+  color: var(--el-color-danger);
 }
 
 .chat-bubble pre.reference-receipt {

@@ -276,6 +276,29 @@ class LotteryRobotReplyTemplateTest {
     }
 
     @Test
+    void shouldMarkCurrentNumbersInPayoutsAndPreservePositionPlaceholders() {
+        BigDecimal amount = BigDecimal.ONE;
+        BigDecimal payout = BigDecimal.valueOf(9);
+        List<String> lines = List.of(
+                template.settlementWinningLine("二字现", "05XX", null, amount, payout),
+                template.settlementWinningLine("三字现", "04x7", null, amount, payout),
+                template.settlementWinningLine("四字现", "4567", null, amount, payout),
+                template.settlementWinningLine("二定位", "05XX", null, amount, payout),
+                template.settlementWinningLine("四定位", "4567", null, amount, payout),
+                template.settlementWinningLine("五位二定", "XXX57", null, amount, payout));
+        assertThat(lines).containsExactly(
+                "05现，套数1，房费9", "047现，套数1，房费9", "4567现，套数1，房费9",
+                "05XX，套数1，房费9", "4567，套数1，房费9", "XXX57，套数1，房费9");
+        assertThat(template.settlementWinningLine("四条", "5555", null, amount, payout))
+                .isEqualTo("5555，套数1，房费9");
+        List<Integer> drawDigits = List.of(1, 3, 7, 5, 9);
+        assertThat(template.settlementWinningLine("二定位", "17", drawDigits, amount, payout))
+                .isEqualTo("1X7X，套数1，房费9");
+        assertThat(template.settlementWinningLine("二字现", "17", drawDigits, amount, payout))
+                .isEqualTo("17现，套数1，房费9");
+    }
+
+    @Test
     void shouldFormatBalanceProfitAndPeriodSummaryLikeReferenceRobot() {
         assertThat(template.balance("露露", List.of(
                 new LotteryRobotReplyTemplate.CurrentOrder("20260809194", "654倒二定各10", true),
