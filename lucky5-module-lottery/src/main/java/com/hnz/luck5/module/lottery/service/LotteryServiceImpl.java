@@ -187,6 +187,7 @@ public class LotteryServiceImpl implements LotteryService {
     @Resource private LotteryRoomMessagePolicy roomMessagePolicy;
     @Resource private LotteryPlayerFollowService playerFollowService;
     @Resource private LotteryMartingaleService martingaleService;
+    @Resource private LotteryDrawPushService drawPushService;
     @Resource private LotteryRobotReplyTemplate robotReplyTemplate;
     @Resource private LotteryDrawHistoryImageRenderer drawHistoryImageRenderer;
     @Resource private LotteryPeriodSummaryService periodSummaryService;
@@ -2411,6 +2412,7 @@ public class LotteryServiceImpl implements LotteryService {
                 && issue.getSettledAt() != null && value(issue.getDrawConfirmations(), 0) >= 1
                 && Objects.equals(issue.getResult(), normalizedResult);
         boolean settledDraw = historicalWithoutOrders || settledIssue;
+        publishDrawPushEvent(issue, normalizedResult);
         if (record == null) {
             record = new DrawDO();
             record.setUserId(userId);
@@ -2437,6 +2439,14 @@ public class LotteryServiceImpl implements LotteryService {
         }
         if (updateRecord) {
             drawMapper.updateById(record);
+        }
+    }
+
+    private void publishDrawPushEvent(IssueDO issue, String result) {
+        if (issue != null && issue.getOpenedAt() != null && issue.getDrawTime() != null) {
+            eventPublisher.publishEvent(new LotteryDrawPushService.VerifiedDraw(
+                    TenantContextHolder.getRequiredTenantId(), issue.getUserId(), issue.getPeriod(),
+                    result, issue.getDrawTime()));
         }
     }
 
@@ -2708,6 +2718,7 @@ public class LotteryServiceImpl implements LotteryService {
                     + StrUtil.blankToDefault(reason, "首次有效开奖号"));
         }
         publishDrawResultMessage(userId, record);
+        publishDrawPushEvent(issue, normalizedResult);
         Map<String, Object> result = map("period", period, "result", record.getResult(), "bigSmall", record.getBigSmall(),
                 "oddEven", record.getOddEven(), "dragonTiger", record.getDragonTiger(), "orders", details.size(),
                 "totalBet", money(settlementTotals.realBet()), "totalPayout", money(settlementTotals.realPayout()), "details", details,
@@ -3895,6 +3906,30 @@ public class LotteryServiceImpl implements LotteryService {
                 return cancelResultMap(result);
             });
         });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean getRoomDrawPushStatus(LotteryRoomReqVO.DrawPushEndpoint reqVO) {
+        return TenantUtils.execute(reqVO.getTenantId(), () ->
+                drawPushService.isSubscribed(requireRoomAccess(reqVO).member(), reqVO.getEndpoint()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void subscribeRoomDrawPush(LotteryRoomReqVO.DrawPushSubscription reqVO) {
+        TenantUtils.execute(reqVO.getTenantId(), () -> {
+            RoomAccess access = requireRoomAccess(reqVO);
+            drawPushService.subscribe(access.member(), access.mode(), reqVO.getEndpoint(),
+                    reqVO.getP256dh(), reqVO.getAuth());
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void unsubscribeRoomDrawPush(LotteryRoomReqVO.DrawPushEndpoint reqVO) {
+        TenantUtils.execute(reqVO.getTenantId(), () ->
+                drawPushService.unsubscribe(requireRoomAccess(reqVO).member(), reqVO.getEndpoint()));
     }
 
     private RoomAccess requireRoomAccess(LotteryRoomReqVO.Credential reqVO) {

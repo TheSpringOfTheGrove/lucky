@@ -250,6 +250,20 @@ export const getRoomDrawStateApi = async (credential: RoomCredential) => {
   return { ...state, draws: (state.draws || []).map(normalizeDraw) }
 }
 
+export const getRoomDrawPushKeyApi = () => request<string>('/app-api/lottery/room/draw-push/key')
+
+export const updateRoomDrawPushApi = (
+  action: 'status' | 'subscribe' | 'unsubscribe',
+  credential: RoomCredential,
+  subscription: PushSubscription
+) => {
+  const { keys } = subscription.toJSON()
+  return request<boolean>(`/app-api/lottery/room/draw-push/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ ...credential, endpoint: subscription.endpoint, ...keys })
+  })
+}
+
 export const getRoomMessageHistoryApi = async (credential: RoomCredential, beforeId: number) =>
   request<{ messages: RoomSession['messages']; hasMore: boolean }>(
     `/app-api/lottery/room/messages/history?${credentialQuery(credential)}&beforeId=${beforeId}`

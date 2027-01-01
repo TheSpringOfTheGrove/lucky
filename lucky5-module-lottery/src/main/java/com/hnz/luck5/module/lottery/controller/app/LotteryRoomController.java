@@ -3,6 +3,7 @@ package com.hnz.luck5.module.lottery.controller.app;
 import com.hnz.luck5.framework.common.pojo.CommonResult;
 import com.hnz.luck5.framework.tenant.core.aop.TenantIgnore;
 import com.hnz.luck5.module.lottery.controller.app.vo.LotteryRoomReqVO;
+import com.hnz.luck5.module.lottery.service.LotteryDrawPushService;
 import com.hnz.luck5.module.lottery.service.LotteryService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -32,6 +33,9 @@ public class LotteryRoomController {
     @Resource
     private LotteryService lotteryService;
 
+    @Resource
+    private LotteryDrawPushService drawPushService;
+
     @GetMapping("/health")
     public CommonResult<String> health() {
         return success("ok");
@@ -45,6 +49,28 @@ public class LotteryRoomController {
     @GetMapping("/draw-state")
     public CommonResult<Map<String, Object>> getDrawState(@Valid LotteryRoomReqVO.Credential reqVO) {
         return success(lotteryService.getRoomDrawState(reqVO));
+    }
+
+    @GetMapping("/draw-push/key")
+    public CommonResult<String> getDrawPushKey() {
+        return success(drawPushService.publicKey());
+    }
+
+    @PostMapping("/draw-push/status")
+    public CommonResult<Boolean> getDrawPushStatus(@Valid @RequestBody LotteryRoomReqVO.DrawPushEndpoint reqVO) {
+        return success(lotteryService.getRoomDrawPushStatus(reqVO));
+    }
+
+    @PostMapping("/draw-push/subscribe")
+    public CommonResult<Boolean> subscribeDrawPush(@Valid @RequestBody LotteryRoomReqVO.DrawPushSubscription reqVO) {
+        lotteryService.subscribeRoomDrawPush(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/draw-push/unsubscribe")
+    public CommonResult<Boolean> unsubscribeDrawPush(@Valid @RequestBody LotteryRoomReqVO.DrawPushEndpoint reqVO) {
+        lotteryService.unsubscribeRoomDrawPush(reqVO);
+        return success(true);
     }
 
     @GetMapping("/messages/bet-replies")

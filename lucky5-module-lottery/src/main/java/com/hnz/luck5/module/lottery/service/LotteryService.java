@@ -153,6 +153,12 @@ public interface LotteryService {
 
     Map<String, Object> getRoomSession(LotteryRoomReqVO.Credential reqVO);
 
+    boolean getRoomDrawPushStatus(LotteryRoomReqVO.DrawPushEndpoint reqVO);
+
+    void subscribeRoomDrawPush(LotteryRoomReqVO.DrawPushSubscription reqVO);
+
+    void unsubscribeRoomDrawPush(LotteryRoomReqVO.DrawPushEndpoint reqVO);
+
     Map<String, Object> getRoomDrawState(LotteryRoomReqVO.Credential reqVO);
 
     Map<String, Object> getRoomMessageHistory(LotteryRoomReqVO.MessageHistory reqVO);

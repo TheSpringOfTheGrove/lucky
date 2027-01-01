@@ -28,6 +28,7 @@ import robotAvatar from '@/assets/lottery/robot-avatar.png'
 import scratchButton from '@/assets/lottery/scratch-button-chenguanxi.png'
 import { useRoomChatViewport } from './useRoomChatViewport'
 import { useRoomDrawSound } from './useRoomDrawSound'
+import { useRoomDrawPush } from './useRoomDrawPush'
 
 type ChatKind = 'member' | 'other' | 'robot'
 type ChatType = 'text' | 'transition' | 'order' | 'amount' | 'balance' | 'draw' | 'payout'
@@ -114,6 +115,7 @@ const clockNowMs = ref(Date.now())
 const authoritativeClockOffsetMs = ref(0)
 const bettingCutoffAtMs = ref<number | null>(null)
 const autoScratch = ref(localStorage.getItem('lucky5-auto-scratch') !== 'false')
+const drawSoundEnabled = ref(localStorage.getItem('lucky5-room-draw-sound') !== 'false')
 const uniqueId = () =>
   globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
 
@@ -247,13 +249,30 @@ const displayedDraws = computed(() => {
   return [candidate, ...draws.filter((draw) => draw.period !== candidate.period)]
 })
 const latestDraw = computed(() => displayedDraws.value[0] || null)
-const audibleDrawPeriod = computed(() => {
+const audibleDraw = computed(() => {
   const draw = latestDraw.value
-  return draw && draw.valid !== false && draw.numbers.length === 5 && draw.numbers.join('') !== '00000'
-    ? draw.period
-    : ''
+  if (!draw || draw.valid === false || draw.numbers.length !== 5 || draw.numbers.join('') === '00000') {
+    return null
+  }
+  // Recorded results use Beijing time without an offset. Live candidates already carry an offset.
+  const drawTime = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(draw.drawTime)
+    ? `${draw.drawTime.replace(' ', 'T')}+08:00`
+    : draw.drawTime
+  return { period: draw.period, drawAt: Date.parse(drawTime) }
 })
-useRoomDrawSound(chatReady, audibleDrawPeriod)
+const unlockDrawSound = useRoomDrawSound(
+  chatReady,
+  audibleDraw,
+  drawSoundEnabled,
+  () => Date.now() + authoritativeClockOffsetMs.value
+)
+const {
+  subscribed: drawPushEnabled,
+  busy: drawPushBusy,
+  available: drawPushAvailable,
+  notice: drawPushNotice,
+  setSubscribed: updateDrawPushEnabled
+} = useRoomDrawPush(chatReady, credential)
 
 const scratchPreviousResultPeriod = computed(() => {
   const pendingPeriod = scratchPendingPeriod.value
@@ -1034,6 +1053,12 @@ const updateAutoScratch = (value: boolean) => {
   localStorage.setItem('lucky5-auto-scratch', String(value))
 }
 
+const updateDrawSoundEnabled = (value: boolean) => {
+  drawSoundEnabled.value = value
+  localStorage.setItem('lucky5-room-draw-sound', String(value))
+  if (value) void unlockDrawSound()
+}
+
 const openScratchCard = () => {
   scratchVisible.value = true
   scheduleDrawStateRefresh()
@@ -1424,9 +1449,15 @@ onBeforeUnmount(() => {
         :current-period="scratchWaitingPeriod"
         :remaining-seconds="scratchDrawRemaining"
         :auto-popup="autoScratch"
+        :draw-sound-enabled="drawSoundEnabled"
+        :draw-push-enabled="drawPushEnabled"
+        :draw-push-disabled="drawPushBusy || !drawPushAvailable"
+        :draw-push-notice="drawPushNotice"
         @close="scratchVisible = false"
         @refresh="loadSession(true)"
         @update:auto-popup="updateAutoScratch"
+        @update:draw-sound-enabled="updateDrawSoundEnabled"
+        @update:draw-push-enabled="updateDrawPushEnabled"
       />
 
       <main

@@ -9,12 +9,18 @@ const props = defineProps<{
   currentPeriod: string
   remainingSeconds: number
   autoPopup: boolean
+  drawSoundEnabled: boolean
+  drawPushEnabled: boolean
+  drawPushDisabled: boolean
+  drawPushNotice: string
 }>()
 
 const emit = defineEmits<{
   close: []
   refresh: []
   'update:autoPopup': [value: boolean]
+  'update:drawSoundEnabled': [value: boolean]
+  'update:drawPushEnabled': [value: boolean]
 }>()
 
 const canvasRef = ref<HTMLCanvasElement>()
@@ -104,6 +110,13 @@ const refresh = () => {
   void resetCover()
 }
 
+const requestDrawPush = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const enabled = input.checked
+  input.checked = props.drawPushEnabled
+  emit('update:drawPushEnabled', enabled)
+}
+
 watch(
   () => props.visible,
   (visible, previousVisible) => {
@@ -157,14 +170,36 @@ watch(
 
       <button class="scratch-refresh" type="button" @click="refresh">刷新</button>
       <button class="scratch-close" type="button" @click="emit('close')">关闭</button>
-      <label class="scratch-auto">
-        <span>自动弹出</span>
-        <input
-          type="checkbox"
-          :checked="autoPopup"
-          @change="emit('update:autoPopup', ($event.target as HTMLInputElement).checked)"
-        />
-      </label>
+      <div class="scratch-options">
+        <label>
+          <span>自动弹出</span>
+          <input
+            type="checkbox"
+            :checked="autoPopup"
+            @change="emit('update:autoPopup', ($event.target as HTMLInputElement).checked)"
+          />
+        </label>
+        <label>
+          <span>开奖提示音</span>
+          <input
+            type="checkbox"
+            :checked="drawSoundEnabled"
+            @change="emit('update:drawSoundEnabled', ($event.target as HTMLInputElement).checked)"
+          />
+        </label>
+      </div>
+      <div class="scratch-options scratch-push">
+        <label>
+          <span>后台开奖通知</span>
+          <input
+            type="checkbox"
+            :checked="drawPushEnabled"
+            :disabled="drawPushDisabled"
+            @change="requestDrawPush"
+          />
+        </label>
+        <span v-if="drawPushNotice" class="scratch-push-notice" role="status">{{ drawPushNotice }}</span>
+      </div>
     </section>
   </div>
 </template>
@@ -311,18 +346,35 @@ watch(
   background: #cd635a;
 }
 
-.scratch-auto {
-  display: block;
+.scratch-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: center;
   margin-top: 20px;
   font-size: 14px;
   color: #333;
 }
 
-.scratch-auto input {
+.scratch-options label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.scratch-options input {
   width: 20px;
   height: 20px;
-  margin: -10px 0 0 4px;
-  vertical-align: middle;
+  margin: 0;
+}
+
+.scratch-push {
+  margin-top: 12px;
+}
+
+.scratch-push-notice {
+  flex-basis: 100%;
+  font-size: 12px;
 }
 
 @media (width <= 420px) {

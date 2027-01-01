@@ -52,6 +52,23 @@ public final class LotteryRoomReqVO {
     }
 
     @Data
+    public static class DrawPushEndpoint extends Credential {
+        @NotBlank
+        @Size(max = 1600)
+        private String endpoint;
+    }
+
+    @Data
+    public static class DrawPushSubscription extends DrawPushEndpoint {
+        @NotBlank
+        @Size(max = 100)
+        private String p256dh;
+        @NotBlank
+        @Size(max = 32)
+        private String auth;
+    }
+
+    @Data
     public static class Message extends Credential {
         @Size(max = 40)
         private String period;
