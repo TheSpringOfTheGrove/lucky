@@ -258,7 +258,11 @@ const audibleDraw = computed(() => {
   const drawTime = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(draw.drawTime)
     ? `${draw.drawTime.replace(' ', 'T')}+08:00`
     : draw.drawTime
-  return { period: draw.period, drawAt: Date.parse(drawTime) }
+  return {
+    period: draw.period,
+    drawAt: Date.parse(drawTime),
+    currentIssue: draw.period === session.value?.issue.currentPeriod
+  }
 })
 const unlockDrawSound = useRoomDrawSound(
   chatReady,
@@ -266,13 +270,11 @@ const unlockDrawSound = useRoomDrawSound(
   drawSoundEnabled,
   () => Date.now() + authoritativeClockOffsetMs.value
 )
-const {
-  subscribed: drawPushEnabled,
-  busy: drawPushBusy,
-  available: drawPushAvailable,
-  notice: drawPushNotice,
-  setSubscribed: updateDrawPushEnabled
-} = useRoomDrawPush(chatReady, credential)
+const { notice: drawPushNotice, updatePushPreference } = useRoomDrawPush(
+  chatReady,
+  credential,
+  drawSoundEnabled
+)
 
 const scratchPreviousResultPeriod = computed(() => {
   const pendingPeriod = scratchPendingPeriod.value
@@ -1057,6 +1059,7 @@ const updateDrawSoundEnabled = (value: boolean) => {
   drawSoundEnabled.value = value
   localStorage.setItem('lucky5-room-draw-sound', String(value))
   if (value) void unlockDrawSound()
+  updatePushPreference(value)
 }
 
 const openScratchCard = () => {
@@ -1450,14 +1453,11 @@ onBeforeUnmount(() => {
         :remaining-seconds="scratchDrawRemaining"
         :auto-popup="autoScratch"
         :draw-sound-enabled="drawSoundEnabled"
-        :draw-push-enabled="drawPushEnabled"
-        :draw-push-disabled="drawPushBusy || !drawPushAvailable"
         :draw-push-notice="drawPushNotice"
         @close="scratchVisible = false"
         @refresh="loadSession(true)"
         @update:auto-popup="updateAutoScratch"
         @update:draw-sound-enabled="updateDrawSoundEnabled"
-        @update:draw-push-enabled="updateDrawPushEnabled"
       />
 
       <main

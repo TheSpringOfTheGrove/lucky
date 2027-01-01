@@ -10,8 +10,6 @@ const props = defineProps<{
   remainingSeconds: number
   autoPopup: boolean
   drawSoundEnabled: boolean
-  drawPushEnabled: boolean
-  drawPushDisabled: boolean
   drawPushNotice: string
 }>()
 
@@ -20,7 +18,6 @@ const emit = defineEmits<{
   refresh: []
   'update:autoPopup': [value: boolean]
   'update:drawSoundEnabled': [value: boolean]
-  'update:drawPushEnabled': [value: boolean]
 }>()
 
 const canvasRef = ref<HTMLCanvasElement>()
@@ -110,13 +107,6 @@ const refresh = () => {
   void resetCover()
 }
 
-const requestDrawPush = (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const enabled = input.checked
-  input.checked = props.drawPushEnabled
-  emit('update:drawPushEnabled', enabled)
-}
-
 watch(
   () => props.visible,
   (visible, previousVisible) => {
@@ -188,18 +178,7 @@ watch(
           />
         </label>
       </div>
-      <div class="scratch-options scratch-push">
-        <label>
-          <span>后台开奖通知</span>
-          <input
-            type="checkbox"
-            :checked="drawPushEnabled"
-            :disabled="drawPushDisabled"
-            @change="requestDrawPush"
-          />
-        </label>
-        <span v-if="drawPushNotice" class="scratch-push-notice" role="status">{{ drawPushNotice }}</span>
-      </div>
+      <p v-if="drawPushNotice" class="scratch-push-notice" role="status">{{ drawPushNotice }}</p>
     </section>
   </div>
 </template>
@@ -368,12 +347,8 @@ watch(
   margin: 0;
 }
 
-.scratch-push {
-  margin-top: 12px;
-}
-
 .scratch-push-notice {
-  flex-basis: 100%;
+  margin: 8px 0 0;
   font-size: 12px;
 }
 

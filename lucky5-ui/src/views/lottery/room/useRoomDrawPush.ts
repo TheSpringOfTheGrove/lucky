@@ -1,24 +1,102 @@
 import { onMounted, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { getRoomDrawPushKeyApi, updateRoomDrawPushApi, type RoomCredential } from '@/api/lottery/room'
+import {
+  getRoomDrawPushKeyApi,
+  updateRoomDrawPushApi,
+  type RoomCredential
+} from '@/api/lottery/room'
 
 export const useRoomDrawPush = (
   roomReady: Readonly<Ref<boolean>>,
-  credential: Readonly<Ref<RoomCredential>>
+  credential: Readonly<Ref<RoomCredential>>,
+  enabled: Readonly<Ref<boolean>>
 ) => {
-  const subscribed = ref(false)
-  const busy = ref(true)
-  const available = ref(false)
   const notice = ref('')
   let registration: ServiceWorkerRegistration | undefined
+  let manager: PushManager | undefined
   let publicKey = ''
+  let unavailableReason = ''
   let loadSequence = 0
+  let preferenceSequence = 0
+  let pendingUpdate = Promise.resolve()
   let manifest: HTMLLinkElement | undefined
 
-  const supportingBrowser = () =>
-    window.isSecureContext &&
-    'serviceWorker' in navigator &&
-    'PushManager' in window &&
-    'Notification' in window
+  const needsHomeScreen = () => {
+    const isAppleMobile =
+      /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    return (
+      isAppleMobile &&
+      !(navigator as Navigator & { standalone?: boolean }).standalone &&
+      !window.matchMedia('(display-mode: standalone)').matches
+    )
+  }
+
+  const unsupportedNotice = () =>
+    needsHomeScreen()
+      ? 'iPhone 或 iPad 请将房间添加到主屏幕，再打开并开启通知'
+      : '当前浏览器不支持后台开奖通知，请换用支持网页推送的浏览器'
+
+  const pushOptions = () => ({ userVisibleOnly: true, applicationServerKey: publicKey })
+
+  const updateNotice = (sequence: number, message: string) => {
+    if (sequence === preferenceSequence) notice.value = message
+  }
+
+  const updateFailed = (sequence: number, turnOn: boolean) => {
+    if (turnOn && needsHomeScreen()) updateNotice(sequence, unsupportedNotice())
+    else if (turnOn && window.Notification?.permission === 'denied') {
+      updateNotice(sequence, '请在浏览器和手机设置中允许通知，再开启开奖提示音')
+    } else {
+      updateNotice(
+        sequence,
+        turnOn ? '开启后台通知失败，请重新勾选重试' : '关闭后台通知失败，请刷新后重试'
+      )
+    }
+  }
+
+  const syncSubscription = (
+    sequence: number,
+    room: RoomCredential,
+    requested?: PushSubscription
+  ) => {
+    // Serialize writes so a quick uncheck following subscribe always removes the room subscription.
+    pendingUpdate = pendingUpdate
+      .then(async () => {
+        if (sequence !== preferenceSequence || !manager) return
+        const pushManager = manager
+        const turnOn = enabled.value
+        let subscription = requested ?? (await pushManager.getSubscription())
+        if (sequence !== preferenceSequence) return
+
+        if (!turnOn) {
+          if (subscription) await updateRoomDrawPushApi('unsubscribe', room, subscription)
+          return
+        }
+
+        if (!subscription) {
+          const permission =
+            typeof pushManager.permissionState === 'function'
+              ? await pushManager.permissionState(pushOptions())
+              : window.Notification?.permission
+          if (sequence !== preferenceSequence) return
+          if (permission !== 'granted') {
+            if (permission === 'denied') updateFailed(sequence, true)
+            else updateNotice(sequence, '重新勾选开奖提示音并允许通知，即可开启后台提醒')
+            return
+          }
+          // On page load only restore a browser permission the player has already granted.
+          subscription = await pushManager.subscribe(pushOptions())
+          if (sequence !== preferenceSequence) return
+        }
+        // Keep the activation time of an existing room subscription.
+        const subscribed = await updateRoomDrawPushApi('status', room, subscription)
+        if (!subscribed && sequence === preferenceSequence) {
+          await updateRoomDrawPushApi('subscribe', room, subscription)
+        }
+        updateNotice(sequence, '')
+      })
+      .catch(() => updateFailed(sequence, enabled.value))
+  }
 
   onMounted(() => {
     manifest = document.createElement('link')
@@ -29,73 +107,95 @@ export const useRoomDrawPush = (
 
   onBeforeUnmount(() => {
     loadSequence++
+    preferenceSequence++
     manifest?.remove()
   })
 
   watch([roomReady, credential], async ([ready, room]) => {
     const sequence = ++loadSequence
-    subscribed.value = false
-    available.value = false
-    busy.value = ready
+    preferenceSequence++
     notice.value = ''
+    unavailableReason = ''
+    manager = undefined
     if (!ready) return
+
+    const unavailable = (message: string) => {
+      if (sequence !== loadSequence) return
+      unavailableReason = message
+      if (enabled.value) notice.value = message
+    }
     try {
-      if (!supportingBrowser()) {
-        notice.value = window.isSecureContext
-          ? 'iPhone 请将房间添加到主屏幕，再打开并开启通知'
-          : '后台通知需要通过 HTTPS 打开房间'
+      if (!window.isSecureContext) {
+        unavailable('后台通知需要通过 HTTPS 打开房间')
+        return
+      }
+      if (!('serviceWorker' in navigator)) {
+        unavailable(unsupportedNotice())
         return
       }
       publicKey ||= await getRoomDrawPushKeyApi()
       if (!publicKey) {
-        notice.value = '后台开奖通知尚未启用'
+        unavailable('后台开奖通知尚未启用')
         return
       }
       if (!registration) {
-        await navigator.serviceWorker.register('/room-push-sw.js')
-        registration = await navigator.serviceWorker.ready
+        const script = '/room-push-sw.js'
+        const existing = await navigator.serviceWorker.getRegistration()
+        if (existing?.active?.scriptURL === new URL(script, window.location.origin).href) {
+          registration = existing
+        } else {
+          const installed = await navigator.serviceWorker.register(script)
+          registration = installed.active ? installed : await navigator.serviceWorker.ready
+        }
       }
-      const subscription = await registration.pushManager.getSubscription()
-      const enabled = subscription ? await updateRoomDrawPushApi('status', room, subscription) : false
+      const pushManager = registration.pushManager
+      if (
+        typeof pushManager?.subscribe !== 'function' ||
+        typeof pushManager.getSubscription !== 'function'
+      ) {
+        unavailable(unsupportedNotice())
+        return
+      }
       if (sequence !== loadSequence) return
-      subscribed.value = enabled
-      available.value = true
+      manager = pushManager
+      syncSubscription(preferenceSequence, room)
     } catch {
-      if (sequence === loadSequence) notice.value = '加载后台开奖通知失败，请刷新后重试'
-    } finally {
-      if (sequence === loadSequence) busy.value = false
+      unavailable(needsHomeScreen() ? unsupportedNotice() : '加载后台开奖通知失败，请刷新后重试')
     }
   })
 
-  const setSubscribed = async (enabled: boolean) => {
-    if (!registration || busy.value || !available.value) return
-    const sequence = loadSequence
+  const updatePushPreference = (turnOn: boolean) => {
+    const sequence = ++preferenceSequence
     const room = credential.value
-    busy.value = true
     notice.value = ''
-    try {
-      if (enabled) {
-        // Subscribe in the user's click so iOS and Android can ask for notification permission.
-        const subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: publicKey
-        })
-        await updateRoomDrawPushApi('subscribe', room, subscription)
-      } else {
-        const subscription = await registration.pushManager.getSubscription()
-        if (subscription) await updateRoomDrawPushApi('unsubscribe', room, subscription)
+    if (!manager) {
+      if (turnOn && unavailableReason) notice.value = unavailableReason
+      else if (
+        turnOn &&
+        window.isSecureContext &&
+        'PushManager' in window &&
+        window.Notification?.permission === 'default' &&
+        typeof window.Notification.requestPermission === 'function' &&
+        !needsHomeScreen()
+      ) {
+        // Keep authorization in the checkbox gesture even when startup is still loading.
+        void Notification.requestPermission().then(
+          () => syncSubscription(sequence, room),
+          () => updateFailed(sequence, true)
+        )
       }
-      if (sequence === loadSequence) subscribed.value = enabled
-    } catch {
-      if (sequence !== loadSequence) return
-      notice.value =
-        Notification.permission === 'denied'
-          ? '请在手机设置中允许通知，再回到房间开启'
-          : '更新后台开奖通知失败，请重试'
-    } finally {
-      if (sequence === loadSequence) busy.value = false
+      return
     }
+    if (!turnOn) {
+      syncSubscription(sequence, room)
+      return
+    }
+    // Subscribe in the checkbox gesture so the browser can present its permission prompt.
+    void manager.subscribe(pushOptions()).then(
+      (subscription) => syncSubscription(sequence, room, subscription),
+      () => updateFailed(sequence, true)
+    )
   }
 
-  return { subscribed, busy, available, notice, setSubscribed }
+  return { notice, updatePushPreference }
 }
