@@ -270,11 +270,7 @@ const unlockDrawSound = useRoomDrawSound(
   drawSoundEnabled,
   () => Date.now() + authoritativeClockOffsetMs.value
 )
-const { notice: drawPushNotice, updatePushPreference } = useRoomDrawPush(
-  chatReady,
-  credential,
-  drawSoundEnabled
-)
+const { updatePushPreference } = useRoomDrawPush(chatReady, credential, drawSoundEnabled)
 
 const scratchPreviousResultPeriod = computed(() => {
   const pendingPeriod = scratchPendingPeriod.value
@@ -1453,7 +1449,6 @@ onBeforeUnmount(() => {
         :remaining-seconds="scratchDrawRemaining"
         :auto-popup="autoScratch"
         :draw-sound-enabled="drawSoundEnabled"
-        :draw-push-notice="drawPushNotice"
         @close="scratchVisible = false"
         @refresh="loadSession(true)"
         @update:auto-popup="updateAutoScratch"

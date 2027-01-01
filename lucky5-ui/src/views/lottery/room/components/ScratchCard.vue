@@ -10,7 +10,6 @@ const props = defineProps<{
   remainingSeconds: number
   autoPopup: boolean
   drawSoundEnabled: boolean
-  drawPushNotice: string
 }>()
 
 const emit = defineEmits<{
@@ -178,7 +177,6 @@ watch(
           />
         </label>
       </div>
-      <p v-if="drawPushNotice" class="scratch-push-notice" role="status">{{ drawPushNotice }}</p>
     </section>
   </div>
 </template>
@@ -345,11 +343,6 @@ watch(
   width: 20px;
   height: 20px;
   margin: 0;
-}
-
-.scratch-push-notice {
-  margin: 8px 0 0;
-  font-size: 12px;
 }
 
 @media (width <= 420px) {
