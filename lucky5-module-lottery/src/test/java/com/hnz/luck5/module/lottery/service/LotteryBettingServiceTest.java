@@ -1256,6 +1256,25 @@ class LotteryBettingServiceTest {
     }
 
     @Test
+    void acceptsBareTwoSiblingTakeAfterPairedFourFixedPositionSums() {
+        String filters = "千百合921456780千百十个合140258369千合472580369两数合127三数合1289"
+                + "含1256取兄弟除四重除两双重除三重除对数168除大单单单各0.8";
+        String first = "配14751配36982四定" + filters;
+        String second = "配01236配147258四定" + filters;
+        String content = first + "\n" + second;
+        var room = service.parseRoomCommands(content, odds, bet -> true);
+
+        assertThat(room.rejected()).isEmpty();
+        assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content)
+                .containsExactly(first, second);
+        assertThat(room.accepted()).extracting(command -> command.items().size())
+                .containsExactly(2_650, 3_027);
+        assertThat(service.parsePreview(content, odds))
+                .hasSize(5_677)
+                .containsExactlyElementsOf(service.parse(content.replace("取兄弟", "取两兄弟"), odds));
+    }
+
+    @Test
     void acceptsBareTwoSiblingTakeAfterFourFixedPositionSums() {
         String expression = "四定千百合923814567两数合12三数合3546千百十个合147369580"
                 + "除含9除对数168除两双重三重四重取兄弟除大单单单";
@@ -1968,6 +1987,30 @@ class LotteryBettingServiceTest {
         }
 
         assertThat(service.parsePreview(base + "除含1除四兄弟各0.5", odds)).hasSize(4_829);
+    }
+
+    @Test
+    void splitsRoomSiblingFilterAfterLineBreakAndKeepsTheFourFixedOrder() {
+        String base = "四定两数合127三数合3456千百十个合1234567890除含";
+        String siblingLine = "取两兄弟除三兄弟各0.1";
+        String first = base + "7" + siblingLine;
+        String second = base + "3" + siblingLine;
+        String third = base + "5";
+        String content = first + "\n" + second + "\n" + third;
+        var room = service.parseRoomCommands(content + "\r\n" + siblingLine, odds, bet -> true);
+
+        assertThat(room.accepted()).extracting(LotteryBettingService.ParsedCommand::content)
+                .containsExactly(first, second, third + "各0.1");
+        assertThat(room.accepted()).extracting(command -> command.items().size())
+                .containsExactly(2_654, 2_462, 4_965);
+        assertThat(room.rejected()).singleElement().satisfies(rejected -> {
+            assertThat(rejected.content()).isEqualTo(siblingLine);
+            assertThat(rejected.error().getCode()).isEqualTo(BET_CONTENT_INVALID.getCode());
+        });
+        var singleLine = service.parseRoomCommands(content + siblingLine, odds, bet -> true);
+        assertThat(singleLine.rejected()).isEmpty();
+        assertThat(singleLine.accepted()).extracting(command -> command.items().size())
+                .containsExactly(2_654, 2_462, 2_644);
     }
 
     @Test

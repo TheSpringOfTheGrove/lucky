@@ -57,6 +57,7 @@ public class LotteryBettingService {
             Pattern.compile("^千百十个[0-9]+(?=(?:取|除)?[千百十个]{2,4}合)");
     private static final Pattern PAIRED_FOUR_FIXED_BASE =
             Pattern.compile("^(?:取)?配[0-9]+(?:配[0-9]+){1,3}四(?:字)?定(?:位)?");
+    private static final Pattern LEADING_POSITION_SUM = Pattern.compile("(?:取|除)?[千百十个]{2,4}合[0-9]+");
     private static final Pattern POSITIVE_TWO_NUMBER_SUM_ACTION = Pattern.compile("取(?=(?:两|二)数合[0-9]+)");
     private static final String COMMAND_AMOUNT_START_PATTERN =
             "(?:(?:各|=)|(?:倒[一二三四]定|[二三四]定倒)/)(?:\\d|\\.\\d)";
@@ -75,6 +76,9 @@ public class LotteryBettingService {
     private static final Pattern SHARED_REVERSE_FIXED_CLAUSE = Pattern.compile(
             "\\G([0-9]+" + EXPLICIT_REVERSE_FIXED_MODE + ")[，,、；;\\s]*");
     private static final Pattern TRAILING_COMMAND_AMOUNT = Pattern.compile("(?:各|=)" + AMOUNT_VALUE_PATTERN + "$");
+    private static final Pattern ROOM_SIBLING_FILTER_LINE = Pattern.compile(
+            "^(四(?:字)?定(?:位)?[^各=，,、；;\\r\\n]*除含[0-9]+)\\h*\\R+\\h*"
+                    + "((?:(?:取|除)[二两三四]?兄弟)+)\\h*((?:各|=)" + AMOUNT_VALUE_PATTERN + ")$");
     private static final Pattern INHERITED_MULTILINE_SUFFIX = Pattern.compile(
             "^[0-9]+((?:上奖四(?:字)?定|[二三四](?:字)?现|倒|" + EXPLICIT_REVERSE_FIXED_MODE + ")(?:各|=)"
                     + AMOUNT_VALUE_PATTERN + ")$");
@@ -127,6 +131,13 @@ public class LotteryBettingService {
         int itemCount = 0;
         while (!pending.isEmpty()) {
             String command = pending.removeFirst();
+            Matcher siblingLine = ROOM_SIBLING_FILTER_LINE.matcher(command);
+            if (siblingLine.matches()) {
+                // The separate filter line supplies the amount but does not inherit the preceding play.
+                String amountSuffix = siblingLine.group(3);
+                pending.addFirst(siblingLine.group(2) + amountSuffix);
+                command = siblingLine.group(1) + amountSuffix;
+            }
             List<ParsedBet> items;
             try {
                 items = parseSingle(command, odds);
@@ -2515,7 +2526,8 @@ public class LotteryBettingService {
         if (!pairedBase.find()) return false;
         String filters = command.substring(pairedBase.end());
         Matcher positiveSum = POSITIVE_TWO_NUMBER_SUM_ACTION.matcher(filters);
-        return positiveSum.find() && validateDocumentFilters(positiveSum.replaceAll(""));
+        return (positiveSum.find() || LEADING_POSITION_SUM.matcher(filters).lookingAt())
+                && validateDocumentFilters(positiveSum.replaceAll(""));
     }
 
     private String normalizeMixedFourFixedMode(String expression) {
